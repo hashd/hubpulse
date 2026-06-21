@@ -364,7 +364,7 @@ export function makeIsCode(ignoreFiles: string[]): (path: string) => boolean {
 export function makeIsIgnoredAuthor(ignoreAuthors: string[]): (name: string, email: string) => boolean {
   const needles = ignoreAuthors.map((s) => s.toLowerCase());
   return (name: string, email: string) => {
-    const hay = `${name} ${email}`.toLowerCase();
+    const hay = `${name} ${email}`.toLowerCase();
     return needles.some((n) => hay.includes(n));
   };
 }

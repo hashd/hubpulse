@@ -22,6 +22,7 @@ export function spawnLines(
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd: opts.cwd });
     child.stdout.on('data', (b: Buffer) => onChunk(b));
+    child.stderr?.resume();
     child.on('error', reject);
     child.on('close', (code) => resolve(code ?? 0));
   });

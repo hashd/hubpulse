@@ -21,4 +21,21 @@ describe('spawnLines', () => {
     expect(code).toBe(0);
     expect(Buffer.concat(chunks).toString()).toBe('ab\0cd');
   });
+
+  it('drains stderr so large stderr output does not deadlock', async () => {
+    const chunks: Buffer[] = [];
+    const code = await spawnLines(
+      'node',
+      ['-e', 'process.stderr.write("E".repeat(200000)); process.stdout.write("ok")'],
+      {},
+      (b) => chunks.push(b),
+    );
+    expect(code).toBe(0);
+    expect(Buffer.concat(chunks).toString()).toBe('ok');
+  });
+
+  it('resolves with non-zero exit code', async () => {
+    const code = await spawnLines('node', ['-e', 'process.exit(2)'], {}, () => {});
+    expect(code).toBe(2);
+  });
 });
