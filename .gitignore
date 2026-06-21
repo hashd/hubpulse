@@ -2,3 +2,7 @@ node_modules/
 dist/
 .cache/
 *.log
+
+# ghstats runtime-generated files (created in the working dir at run time)
+ghstats.config.yaml
+aliases.yaml
