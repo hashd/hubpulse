@@ -24,7 +24,7 @@ export function resolveRange(
   opts: { period?: string; since?: string; until?: string },
   nowEpoch: number,
 ): { since: number; until: number } {
-  if (opts.period) return presetRange(opts.period as any, nowEpoch);
+  if (opts.period) return presetRange(opts.period as 'last-week' | 'last-month' | 'last-3-months', nowEpoch);
   if (opts.since) {
     return { since: dayStartEpoch(opts.since), until: opts.until ? dayEndEpoch(opts.until) : nowEpoch };
   }

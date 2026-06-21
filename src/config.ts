@@ -39,14 +39,43 @@ export const DEFAULT_CONFIG: Config = {
 
 const CONFIG_NAME = 'ghstats.config.yaml';
 
+const STRING_KEYS = ['org', 'cacheDir', 'db', 'cloneUrlTemplate'] as const;
+const NUMBER_KEYS = ['historyMonths'] as const;
+const BOOLEAN_KEYS = ['includeArchived', 'includeForks'] as const;
+const STRING_ARRAY_KEYS = ['ignoreRepos', 'ignoreAuthors', 'ignoreFiles'] as const;
+
+function validateUserConfig(user: Record<string, unknown>): void {
+  const bad = (key: string, expected: string): never => {
+    throw new Error(`${CONFIG_NAME}: "${key}" must be ${expected}`);
+  };
+  for (const key of STRING_KEYS) {
+    if (key in user && typeof user[key] !== 'string') bad(key, 'a string');
+  }
+  for (const key of NUMBER_KEYS) {
+    if (key in user && typeof user[key] !== 'number') bad(key, 'a number');
+  }
+  for (const key of BOOLEAN_KEYS) {
+    if (key in user && typeof user[key] !== 'boolean') bad(key, 'a boolean');
+  }
+  for (const key of STRING_ARRAY_KEYS) {
+    if (key in user) {
+      const v = user[key];
+      if (!Array.isArray(v) || !v.every((e) => typeof e === 'string')) {
+        bad(key, 'a list of strings');
+      }
+    }
+  }
+}
+
 export function loadConfig(cwd: string): Config {
   const path = join(cwd, CONFIG_NAME);
   if (!existsSync(path)) {
     writeFileSync(path, stringify(DEFAULT_CONFIG), 'utf8');
     return { ...DEFAULT_CONFIG };
   }
-  const user = (parse(readFileSync(path, 'utf8')) ?? {}) as Partial<Config>;
-  return { ...DEFAULT_CONFIG, ...user };
+  const user = (parse(readFileSync(path, 'utf8')) ?? {}) as Record<string, unknown>;
+  validateUserConfig(user);
+  return { ...DEFAULT_CONFIG, ...(user as Partial<Config>) };
 }
 
 export function cloneUrlFor(config: Config, name: string): string {

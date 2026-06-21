@@ -30,7 +30,24 @@ describe('makeResolver precedence', () => {
   });
 });
 
+describe('loadAliasMap', () => {
+  it('returns empty maps when the file does not exist', () => {
+    const map = loadAliasMap('/nonexistent/path/aliases.yaml');
+    expect(map.byEmail.size).toBe(0);
+    expect(map.byName.size).toBe(0);
+  });
+});
+
 describe('bootstrapAliasesYaml', () => {
+  it('groups an author on first run when no file exists', () => {
+    const yaml = bootstrapAliasesYaml(
+      [{ author_name: 'X', author_email: 'x@y.com' }],
+      join(mkdtempSync(join(tmpdir(), 'id-')), 'new-aliases.yaml'),
+    );
+    const doc = parse(yaml);
+    expect(doc['x@y.com']).toEqual(['x@y.com']);
+  });
+
   it('groups new authors and preserves existing entries', () => {
     const dir = mkdtempSync(join(tmpdir(), 'id-'));
     const p = join(dir, 'aliases.yaml');

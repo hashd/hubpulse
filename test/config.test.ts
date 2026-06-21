@@ -24,6 +24,25 @@ describe('loadConfig', () => {
     expect(cfg.ignoreRepos).toEqual(['local-dev-infra', 'bluecopa-seed']);
     expect(cfg.historyMonths).toBe(6); // default preserved
   });
+
+  it('rejects a scalar where a list of strings is required', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'ghstats.config.yaml'), 'ignoreFiles: just-a-string\n');
+    expect(() => loadConfig(dir)).toThrow(/ignoreFiles/);
+  });
+
+  it('accepts a fully-valid user config without over-rejecting', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'ghstats.config.yaml'),
+      'org: acme\ncacheDir: .cache/r\ndb: .cache/x.db\ncloneUrlTemplate: "https://github.com/{org}/{name}.git"\n'
+      + 'historyMonths: 12\nincludeArchived: true\nincludeForks: false\n'
+      + 'ignoreRepos:\n  - a\n  - b\nignoreAuthors:\n  - bot\nignoreFiles:\n  - "*.md"\n');
+    const cfg = loadConfig(dir);
+    expect(cfg.org).toBe('acme');
+    expect(cfg.historyMonths).toBe(12);
+    expect(cfg.includeArchived).toBe(true);
+    expect(cfg.ignoreFiles).toEqual(['*.md']);
+  });
 });
 
 describe('cloneUrlFor', () => {

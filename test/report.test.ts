@@ -13,6 +13,7 @@ describe('formatting', () => {
     expect(formatNet(1280)).toBe('+1,280');
     expect(formatNet(-40)).toBe('-40');
   });
+  it('signs zero as +0', () => expect(formatNet(0)).toBe('+0'));
 });
 
 describe('columnsFor', () => {
@@ -36,6 +37,12 @@ describe('renderTable', () => {
     expect(out).toContain('Alice');
     expect(out).toContain('3,120');
     expect(out).toContain('+1,280');
+  });
+
+  it('renders a second row with its formatted churn', () => {
+    const out = renderTable(ROWS, 'dev', 'churn');
+    expect(out).toContain('Bob');
+    expect(out).toContain('2,425'); // Bob's churn, thousands-separated
   });
 });
 

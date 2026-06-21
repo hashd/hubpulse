@@ -33,9 +33,9 @@ export function columnsFor(by: GroupBy, metric: Metric, trend?: Bucket): Col[] {
 function cellValue(row: ReportRow, key: string): string {
   if (key === 'net') return formatNet(row.net);
   if (key === 'added' || key === 'deleted' || key === 'churn' || key === 'commits') {
-    return formatNumber((row as any)[key] as number);
+    return formatNumber(row[key]);
   }
-  return String((row as any)[key] ?? '');
+  return String(row[key as keyof ReportRow] ?? '');
 }
 
 export function renderTable(rows: ReportRow[], by: GroupBy, metric: Metric, trend?: Bucket): string {
@@ -58,7 +58,7 @@ export function toCsv(rows: ReportRow[], by: GroupBy, metric: Metric, trend?: Bu
   const cols = columnsFor(by, metric, trend);
   const header = cols.map((c) => c.key).join(',');
   const lines = rows.map((row) =>
-    cols.map((c) => csvField(String((row as any)[c.key] ?? ''))).join(','),
+    cols.map((c) => csvField(String(row[c.key as keyof ReportRow] ?? ''))).join(','),
   );
   return [header, ...lines].join('\n') + '\n';
 }

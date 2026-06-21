@@ -22,7 +22,7 @@ export function selectTargets(repos: RawRepo[], config: Config): RepoTarget[] {
 export async function discover(config: Config): Promise<RepoTarget[]> {
   const { code, stdout, stderr } = await execFileCapture('gh', [
     'repo', 'list', config.org,
-    '--json', 'name,defaultBranchRef,isArchived,isFork,pushedAt',
+    '--json', 'name,defaultBranchRef,isArchived,isFork',
     '--limit', '300',
   ]);
   if (code !== 0) throw new Error(`gh repo list failed (exit ${code}): ${stderr.trim()}`);

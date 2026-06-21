@@ -16,7 +16,6 @@ export interface RawRepo {
   defaultBranchRef: { name: string } | null;
   isArchived: boolean;
   isFork: boolean;
-  pushedAt: string | null;
 }
 
 export interface RepoTarget {

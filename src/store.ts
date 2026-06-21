@@ -99,7 +99,7 @@ export function applyRules(db: Database.Database, isCode: (p: string) => boolean
 }
 
 export function distinctAuthors(db: Database.Database): { author_name: string; author_email: string }[] {
-  return db.prepare('SELECT DISTINCT author_name, author_email FROM commits').all() as any;
+  return db.prepare('SELECT DISTINCT author_name, author_email FROM commits').all() as { author_name: string; author_email: string }[];
 }
 
 export function applyAliases(db: Database.Database, resolve: (n: string, e: string) => string): number {

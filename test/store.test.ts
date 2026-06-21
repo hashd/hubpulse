@@ -99,6 +99,67 @@ describe('trend', () => {
       includeNoise: false, sort: 'churn', top: 25, trend: 'month' });
     expect(rows.every((r) => typeof r.period === 'string' && r.period.length > 0)).toBe(true);
   });
+
+  it('buckets by week into distinct periods', () => {
+    const { db } = seed();
+    const rows = queryReport(db, { by: 'dev', since: 1767000000, until: 1768000000,
+      includeNoise: false, sort: 'churn', top: 25, trend: 'week' });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => /^\d{4}-W\d{2}$/.test(r.period!))).toBe(true);
+  });
+});
+
+describe('grouping', () => {
+  it('by dev-project carries both dev and project', () => {
+    const { db } = seed();
+    const rows = queryReport(db, { by: 'dev-project', since: 1767000000, until: 1768000000,
+      includeNoise: false, sort: 'churn', top: 25 });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => typeof r.dev === 'string' && typeof r.project === 'string')).toBe(true);
+    // value assertions: seeded repo is 'api', seeded author emails are 'a@x.com' and 'a@personal.com'
+    expect(rows.some((r) => r.project === 'api')).toBe(true);
+    expect(rows.some((r) => r.dev === 'a@x.com' || r.dev === 'a@personal.com')).toBe(true);
+  });
+});
+
+describe('filters', () => {
+  it('repo filter returns only matching rows', () => {
+    const { db } = seed();
+    // add a second repo so the filter is meaningful
+    upsertRepo(db, 'web', 'main');
+    ingestCommits(db, 'web', [{ sha: 'w1', name: 'B', email: 'b@x.com', epoch: 1767300000,
+      files: [{ added: 7, deleted: 3, path: 'src/web.ts' }] }],
+      { resolve: (_n, e) => e, isCode: () => true, isIgnoredAuthor: () => false });
+    const rows = queryReport(db, { by: 'project', since: 1767000000, until: 1768000000,
+      includeNoise: false, sort: 'churn', top: 25, repo: 'api' });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.project === 'api')).toBe(true);
+  });
+
+  it('dev filter returns only that dev', () => {
+    const { db } = seed();
+    const rows = queryReport(db, { by: 'dev', since: 1767000000, until: 1768000000,
+      includeNoise: false, sort: 'churn', top: 25, dev: 'a@x.com' });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.dev === 'a@x.com')).toBe(true);
+  });
+
+  it('rejects a sort key not on the whitelist', () => {
+    const { db } = seed();
+    expect(() => queryReport(db, { by: 'dev', since: 1767000000, until: 1768000000,
+      includeNoise: false, sort: 'bogus' as any, top: 25 })).toThrow();
+  });
+});
+
+describe('FK cascade', () => {
+  it('deleting a commit cascades to its file_changes (foreign_keys ON)', () => {
+    const { db } = seed();
+    const before = db.prepare("SELECT COUNT(*) n FROM file_changes WHERE sha='s1'").get() as { n: number };
+    expect(before.n).toBeGreaterThan(0);
+    db.prepare('DELETE FROM commits WHERE sha=?').run('s1');
+    const after = db.prepare("SELECT COUNT(*) n FROM file_changes WHERE sha='s1'").get() as { n: number };
+    expect(after.n).toBe(0);
+  });
 });
 
 describe('openDb', () => {

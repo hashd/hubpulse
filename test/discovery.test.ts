@@ -3,12 +3,12 @@ import { parseRepoList, selectTargets } from '../src/discovery.js';
 import { DEFAULT_CONFIG } from '../src/config.js';
 
 const SAMPLE = JSON.stringify([
-  { name: 'connectors', defaultBranchRef: { name: 'dev' }, isArchived: false, isFork: false, pushedAt: '2026-06-01T00:00:00Z' },
-  { name: 'old-thing', defaultBranchRef: { name: 'main' }, isArchived: true, isFork: false, pushedAt: '2024-01-01T00:00:00Z' },
-  { name: 'forked-lib', defaultBranchRef: { name: 'main' }, isArchived: false, isFork: true, pushedAt: '2026-01-01T00:00:00Z' },
-  { name: 'bluecopa-seed', defaultBranchRef: { name: 'dev' }, isArchived: false, isFork: false, pushedAt: '2026-05-01T00:00:00Z' },
-  { name: 'empty-repo', defaultBranchRef: null, isArchived: false, isFork: false, pushedAt: null },
-  { name: 'blui', defaultBranchRef: { name: 'dev' }, isArchived: false, isFork: false, pushedAt: '2026-06-10T00:00:00Z' },
+  { name: 'connectors', defaultBranchRef: { name: 'dev' }, isArchived: false, isFork: false },
+  { name: 'old-thing', defaultBranchRef: { name: 'main' }, isArchived: true, isFork: false },
+  { name: 'forked-lib', defaultBranchRef: { name: 'main' }, isArchived: false, isFork: true },
+  { name: 'bluecopa-seed', defaultBranchRef: { name: 'dev' }, isArchived: false, isFork: false },
+  { name: 'empty-repo', defaultBranchRef: null, isArchived: false, isFork: false },
+  { name: 'blui', defaultBranchRef: { name: 'dev' }, isArchived: false, isFork: false },
 ]);
 
 describe('parseRepoList', () => {
@@ -33,5 +33,11 @@ describe('selectTargets', () => {
     const cfg = { ...DEFAULT_CONFIG, includeForks: true, ignoreRepos: ['bluecopa-seed'] };
     const names = selectTargets(parseRepoList(SAMPLE), cfg).map((t) => t.name);
     expect(names).toContain('forked-lib');
+  });
+
+  it('includes archived repos when includeArchived is true', () => {
+    const cfg = { ...DEFAULT_CONFIG, includeArchived: true, ignoreRepos: ['bluecopa-seed'] };
+    const names = selectTargets(parseRepoList(SAMPLE), cfg).map((t) => t.name);
+    expect(names).toContain('old-thing');
   });
 });

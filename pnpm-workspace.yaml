@@ -1,0 +1,5 @@
+# pnpm: approve native/postinstall build scripts so they run on install.
+# better-sqlite3 compiles a native binding; esbuild has a postinstall step.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true

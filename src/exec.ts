@@ -7,7 +7,8 @@ export function execFileCapture(
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     execFile(cmd, args, { cwd: opts.cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const code = err && typeof (err as any).code === 'number' ? (err as any).code : err ? 1 : 0;
+      const errCode = (err as (Error & { code?: unknown }) | null)?.code;
+      const code = typeof errCode === 'number' ? errCode : err ? 1 : 0;
       resolve({ code, stdout: stdout ?? '', stderr: stderr ?? '' });
     });
   });
