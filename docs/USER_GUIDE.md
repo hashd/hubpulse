@@ -1,7 +1,7 @@
-# ghstats — User Guide
+# hubpulse — User Guide
 
-`ghstats` measures **developer lines-of-code throughput** across the **bluecopa**
-GitHub org: how much code was added, deleted, and churned, over a time window,
+`hubpulse` measures **developer lines-of-code throughput** across **your GitHub org**:
+how much code was added, deleted, and churned, over a time window,
 grouped by developer, project, or language — with non-code noise, bots, forks,
 and WIP repos filtered out.
 
@@ -56,14 +56,14 @@ and WIP repos filtered out.
 ```bash
 npm install
 npm run build
-npm link        # optional — puts `ghstats` on your PATH globally
+npm link        # optional — puts `hubpulse` on your PATH globally
 ```
 
-Every command below is written as `ghstats <command>`. If you skipped `npm link`,
+Every command below is written as `hubpulse <command>`. If you skipped `npm link`,
 run the equivalent with `npm run dev -- <command>` (dev mode, no build needed):
 
 ```bash
-ghstats report --period last-month --by dev
+hubpulse report --period last-month --by dev
 # identical to:
 npm run dev -- report --period last-month --by dev
 ```
@@ -75,22 +75,22 @@ npm run dev -- report --period last-month --by dev
 ```bash
 # 1. Pull in data — clones/fetches every included repo, then ingests commits.
 #    The first run is the slow one (full shallow clone of the org).
-ghstats refresh
+hubpulse refresh
 
 # 2. Who wrote how much last month?
-ghstats report --period last-month --by dev
+hubpulse report --period last-month --by dev
 
 # 3. Which projects saw the most churn over the last quarter?
-ghstats report --period last-3-months --by project
+hubpulse report --period last-3-months --by project
 
 # 4. Which languages is the org writing?
-ghstats report --period last-3-months --by filetype
+hubpulse report --period last-3-months --by filetype
 
 # 5. Per-developer, broken down by project, then by language (3 levels deep):
-ghstats report --period last-3-months --by dev --drilldown project,filetype --top 10
+hubpulse report --period last-3-months --by dev --drilldown project,filetype --top 10
 
 # 6. One developer's monthly trend, exported to CSV:
-ghstats report --since 2026-01-01 --until 2026-03-31 --dev "Asha Rao" --trend month --csv asha.csv
+hubpulse report --since 2026-01-01 --until 2026-03-31 --dev "Asha Rao" --trend month --csv asha.csv
 ```
 
 That's the whole tool: **`refresh` to load data, `report` to slice it.** The rest
@@ -100,7 +100,7 @@ of this guide is the detail behind those two verbs.
 
 ## 3. How it works (mental model)
 
-`ghstats` is a four-stage pipeline writing into a local SQLite cache. You never
+`hubpulse` is a four-stage pipeline writing into a local SQLite cache. You never
 touch most of it — but knowing the shape explains every command and every flag.
 
 ```
@@ -108,7 +108,7 @@ touch most of it — but knowing the shape explains every command and every flag
  (gh API)       (git clone/      (git log          (SQLite
                  fetch, shallow,   --numstat -z       queries +
                  self-healing)     streamed)          tables/CSV)
- which repos?   .cache/repos/    .cache/ghstats.db   your terminal
+ which repos?   .cache/repos/    .cache/hubpulse.db   your terminal
 ```
 
 1. **Discover** — asks `gh` for the org's repos, dropping forks, archived repos,
@@ -148,21 +148,22 @@ Runs discover → sync → ingest. Incremental by default: only new commits sinc
 last sync are fetched and counted.
 
 ```bash
-ghstats refresh
-ghstats refresh --repos api,web-app           # limit to specific repos
-ghstats refresh --since 2026-01-01            # override the history window
-ghstats refresh --force                       # re-ingest in-window commits
+hubpulse refresh
+hubpulse refresh --repos api,web-app           # limit to specific repos
+hubpulse refresh --since 2026-01-01            # override the history window
+hubpulse refresh --force                       # re-ingest in-window commits
 ```
 
 | Flag | Description |
 |------|-------------|
+| `--org <name>` | GitHub org or user to analyze. Overrides `org` in `hubpulse.config.yaml` for this run. |
 | `--repos <names>` | Comma-separated repo names to limit the run to (default: all included repos). |
 | `--since <date>` | `YYYY-MM-DD`. Overrides the config's `historyMonths` window — pull history back to this date. |
 | `--force` | Purge and re-ingest commits in the window. Use this **after adding** a bot to `ignoreAuthors` or a repo to `ignoreRepos`, so already-counted commits from those sources are removed. |
 
 > [!NOTE]
 > **When do I need `--force`?** Removing an ignore (un-hiding something) just needs
-> a plain `ghstats refresh`. *Adding* an ignore needs `--force`, because the
+> a plain `hubpulse refresh`. *Adding* an ignore needs `--force`, because the
 > offending commits are already in the database and must be purged.
 
 ### `report` — the main event
@@ -193,8 +194,13 @@ Shows every repo that *would* be included (after the fork/archived/ignore
 filters), with its default branch and last-synced timestamp.
 
 ```bash
-ghstats repos
+hubpulse repos
+hubpulse repos --org acme        # override org for this listing
 ```
+
+| Flag | Description |
+|------|-------------|
+| `--org <name>` | GitHub org or user to analyze. Overrides `org` in `hubpulse.config.yaml` for this run. |
 
 ```
 api                          main       synced 2026-06-21T22:50
@@ -207,6 +213,16 @@ data-pipeline                master     not synced
 Use it to confirm your `ignoreRepos`/`includeForks`/`includeArchived` settings
 select the repos you expect, and to see what still needs a `refresh`.
 
+### Choosing your org
+
+`hubpulse` resolves the target org/user in this order of precedence:
+
+1. **`--org <name>` flag** — highest priority; overrides everything for that single run.
+2. **`org:` key in `hubpulse.config.yaml`** — the persisted default for this project directory.
+3. **`gh`-detected candidates** — on first run, if no config exists, `hubpulse` asks the GitHub CLI for the orgs and user accounts authenticated with `gh auth status` and prompts you to pick one. The choice is saved to `hubpulse.config.yaml`.
+
+The org can be a **GitHub organization** (e.g. `acme`) or a **personal account** (e.g. `your-github-username`). All org-discovery, repo listing, and cloning use the resolved org name.
+
 ### `aliases` — merge developer identities
 
 One person often commits under several name/email combinations (work laptop,
@@ -214,9 +230,9 @@ personal machine, web UI). Aliases collapse them to one canonical developer so
 their numbers aren't split.
 
 ```bash
-ghstats aliases bootstrap   # writes aliases.yaml, grouped by observed author
+hubpulse aliases bootstrap   # writes aliases.yaml, grouped by observed author
 #  → edit aliases.yaml: put all of a person's emails under one canonical name
-ghstats aliases apply       # re-resolves identities in the DB — no re-clone
+hubpulse aliases apply       # re-resolves identities in the DB — no re-clone
 ```
 
 `bootstrap` inspects the commits already ingested and writes a starter
@@ -229,7 +245,7 @@ After you edit the `ignoreFiles` globs in your config, re-tag which stored files
 count as code — without re-cloning anything:
 
 ```bash
-ghstats rules apply
+hubpulse rules apply
 ```
 
 This re-evaluates every stored file path against the current `ignoreFiles` list
@@ -251,13 +267,13 @@ always wins if both are given**:
 
 ```bash
 # Presets — relative to today:
-ghstats report --period last-week
-ghstats report --period last-month
-ghstats report --period last-3-months
+hubpulse report --period last-week
+hubpulse report --period last-month
+hubpulse report --period last-3-months
 
 # Explicit range — YYYY-MM-DD, both bounds inclusive:
-ghstats report --since 2026-01-01 --until 2026-03-31
-ghstats report --since 2026-01-01                  # --until defaults to "now"
+hubpulse report --since 2026-01-01 --until 2026-03-31
+hubpulse report --since 2026-01-01                  # --until defaults to "now"
 ```
 
 - `--until` on its own does nothing — it must accompany `--since`.
@@ -270,10 +286,10 @@ ghstats report --since 2026-01-01                  # --until defaults to "now"
 `--by` chooses the primary dimension. Each produces a flat table:
 
 ```bash
-ghstats report --period last-month --by dev          # per developer (default)
-ghstats report --period last-month --by project      # per repo
-ghstats report --period last-month --by filetype     # per language bucket
-ghstats report --period last-month --by dev-project  # per (developer, repo) pair
+hubpulse report --period last-month --by dev          # per developer (default)
+hubpulse report --period last-month --by project      # per repo
+hubpulse report --period last-month --by filetype     # per language bucket
+hubpulse report --period last-month --by dev-project  # per (developer, repo) pair
 ```
 
 A `--by filetype` report looks like this (real shape — note there is **no
@@ -303,13 +319,13 @@ language*.
 
 ```bash
 # Per developer, then their projects, then the languages within each project:
-ghstats report --period last-3-months --by dev --drilldown project,filetype
+hubpulse report --period last-3-months --by dev --drilldown project,filetype
 
 # Per project, then who contributed to it:
-ghstats report --period last-3-months --by project --drilldown dev
+hubpulse report --period last-3-months --by project --drilldown dev
 
 # Per language, then which developers wrote it:
-ghstats report --period last-3-months --by filetype --drilldown dev
+hubpulse report --period last-3-months --by filetype --drilldown dev
 ```
 
 The output nests with `└` and indents each level. Example shape
@@ -355,9 +371,9 @@ Key behaviors:
 They're independent:
 
 ```bash
-ghstats report --period last-month --by dev --metric net      # show only Net
-ghstats report --period last-month --by dev --sort added      # order by lines added
-ghstats report --period last-month --by dev --metric net --sort added
+hubpulse report --period last-month --by dev --metric net      # show only Net
+hubpulse report --period last-month --by dev --sort added      # order by lines added
+hubpulse report --period last-month --by dev --metric net --sort added
 ```
 
 - `--metric all` (default) shows added / deleted / net / churn together.
@@ -371,8 +387,8 @@ ghstats report --period last-month --by dev --metric net --sort added
 Narrow any report to a single subject. Filters compose with every other flag:
 
 ```bash
-ghstats report --period last-3-months --repo payments-api --by dev   # who worked on this repo
-ghstats report --period last-3-months --dev "Asha Rao" --by project  # what this person worked on
+hubpulse report --period last-3-months --repo payments-api --by dev   # who worked on this repo
+hubpulse report --period last-3-months --dev "Asha Rao" --by project  # what this person worked on
 ```
 
 - `--repo` matches a repo name exactly.
@@ -384,8 +400,8 @@ ghstats report --period last-3-months --dev "Asha Rao" --by project  # what this
 `--trend` slices the window into buckets, adding a `Period` column:
 
 ```bash
-ghstats report --since 2026-01-01 --until 2026-06-30 --by dev --trend month
-ghstats report --period last-3-months --by project --trend week
+hubpulse report --since 2026-01-01 --until 2026-06-30 --by dev --trend month
+hubpulse report --period last-3-months --by project --trend week
 ```
 
 - `week` buckets are labelled `YYYY-Www`; `month` buckets `YYYY-MM`.
@@ -398,8 +414,8 @@ ghstats report --period last-3-months --by project --trend week
 Add `--csv <path>` to *also* write the report to a file (the table still prints):
 
 ```bash
-ghstats report --period last-3-months --by dev --csv devs.csv
-ghstats report --period last-3-months --by dev --drilldown project,filetype --csv tree.csv
+hubpulse report --period last-3-months --by dev --csv devs.csv
+hubpulse report --period last-3-months --by dev --drilldown project,filetype --csv tree.csv
 ```
 
 - Flat reports export the obvious columns.
@@ -412,20 +428,20 @@ ghstats report --period last-3-months --by dev --drilldown project,filetype --cs
 
 ## 6. Configuration reference
 
-On its first run, `ghstats` writes a fully-populated **`ghstats.config.yaml`** in
+On its first run, `hubpulse` writes a fully-populated **`hubpulse.config.yaml`** in
 the current directory (and `aliases.yaml` once you bootstrap). Both are
 git-ignored runtime artifacts — edit them freely.
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
-| `org` | string | `bluecopa` | GitHub org to analyze. |
+| `org` | string | *(set on first run)* | GitHub org or user to analyze. |
 | `cacheDir` | string | `.cache/repos` | Where shallow clones live. |
-| `db` | string | `.cache/ghstats.db` | SQLite cache path. |
+| `db` | string | `.cache/hubpulse.db` | SQLite cache path. |
 | `historyMonths` | number | `6` | Default look-back window for `refresh`. |
 | `includeArchived` | boolean | `false` | Include archived repos. |
 | `includeForks` | boolean | `false` | Include forks. |
 | `cloneUrlTemplate` | string | `git@github.com:{org}/{name}.git` | Clone URL pattern (`{org}`, `{name}` placeholders). |
-| `ignoreRepos` | string[] | `[local-dev-infra, bluecopa-seed]` | Repo names to skip entirely. |
+| `ignoreRepos` | string[] | `[infra, seed-repo]` | Repo names to skip entirely. |
 | `ignoreAuthors` | string[] | `[[bot], dependabot, renovate, github-actions]` | Case-insensitive **substring** match against author name **or** email. |
 | `ignoreFiles` | string[] | *(large default list)* | [picomatch](https://github.com/micromatch/picomatch) globs, case-insensitive — files that don't count as code. |
 | `filetypes` | map | *(see [§7](#7-language-buckets-filetypes))* | Language → list of extensions (no dots). |
@@ -434,14 +450,14 @@ git-ignored runtime artifacts — edit them freely.
 
 | You changed… | Run | Why |
 |--------------|-----|-----|
-| `ignoreFiles` | `ghstats rules apply` | Re-tags stored files' `is_code` flag in place. |
+| `ignoreFiles` | `hubpulse rules apply` | Re-tags stored files' `is_code` flag in place. |
 | `filetypes` | *(nothing)* | The language fold happens at report time — next report just uses it. |
-| `ignoreAuthors` / `ignoreRepos` (**added**) | `ghstats refresh --force` | Purges already-counted commits from now-ignored sources. |
-| `ignoreAuthors` / `ignoreRepos` (**removed**) | `ghstats refresh` | Re-includes the source on the next sync. |
-| identities (`aliases.yaml`) | `ghstats aliases apply` | Re-resolves canonical developer in place. |
+| `ignoreAuthors` / `ignoreRepos` (**added**) | `hubpulse refresh --force` | Purges already-counted commits from now-ignored sources. |
+| `ignoreAuthors` / `ignoreRepos` (**removed**) | `hubpulse refresh` | Re-includes the source on the next sync. |
+| identities (`aliases.yaml`) | `hubpulse aliases apply` | Re-resolves canonical developer in place. |
 
 > [!NOTE]
-> A key you set in `ghstats.config.yaml` **replaces** the default for that key
+> A key you set in `hubpulse.config.yaml` **replaces** the default for that key
 > (it is not merged). If you define your own `filetypes` or `ignoreFiles`, copy
 > the defaults you want to keep — your map is used as-is.
 
@@ -476,7 +492,7 @@ The shipped default map:
 - The map stores only the *raw* extension on each file; languages are derived on
   the fly. Change the map, and the very next report reflects it.
 
-**Customize it** in `ghstats.config.yaml`. For example, to track Kotlin separately
+**Customize it** in `hubpulse.config.yaml`. For example, to track Kotlin separately
 from Java and add Terraform:
 
 ```yaml
@@ -491,7 +507,7 @@ filetypes:
 > [!NOTE]
 > **First report after upgrading?** Existing caches predate the stored extension
 > column, so the first report after the upgrade backfills it automatically — you'll
-> see a one-time `ghstats: migrating cache (one-time filetype backfill)…` line on
+> see a one-time `hubpulse: migrating cache (one-time filetype backfill)…` line on
 > **stderr**. No re-sync is needed; subsequent reports are instant. (The message
 > goes to stderr precisely so it never pollutes a CSV or piped table.)
 
@@ -501,18 +517,18 @@ filetypes:
 
 | I want to… | Command |
 |------------|---------|
-| Get started from scratch | `ghstats refresh` |
-| See last month's activity per dev | `ghstats report --period last-month --by dev` |
-| Find the highest-churn repos this quarter | `ghstats report --period last-3-months --by project --sort churn` |
-| See the org's language mix | `ghstats report --period last-3-months --by filetype` |
-| Drill a dev into projects then languages | `ghstats report --period last-3-months --by dev --drilldown project,filetype` |
-| See who contributed to one repo | `ghstats report --period last-3-months --repo payments-api --by dev` |
-| Track one person's monthly trend | `ghstats report --since 2026-01-01 --until 2026-06-30 --dev "Asha Rao" --trend month` |
-| Rank devs by net (not churn) | `ghstats report --period last-month --by dev --metric net --sort net` |
-| Export a tree for a spreadsheet | `ghstats report --period last-3-months --by dev --drilldown project --csv out.csv` |
-| Merge a developer's multiple emails | `ghstats aliases bootstrap` → edit → `ghstats aliases apply` |
-| Stop counting a new bot | add it to `ignoreAuthors`, then `ghstats refresh --force` |
-| Exclude a new file pattern | add the glob to `ignoreFiles`, then `ghstats rules apply` |
+| Get started from scratch | `hubpulse refresh` |
+| See last month's activity per dev | `hubpulse report --period last-month --by dev` |
+| Find the highest-churn repos this quarter | `hubpulse report --period last-3-months --by project --sort churn` |
+| See the org's language mix | `hubpulse report --period last-3-months --by filetype` |
+| Drill a dev into projects then languages | `hubpulse report --period last-3-months --by dev --drilldown project,filetype` |
+| See who contributed to one repo | `hubpulse report --period last-3-months --repo payments-api --by dev` |
+| Track one person's monthly trend | `hubpulse report --since 2026-01-01 --until 2026-06-30 --dev "Asha Rao" --trend month` |
+| Rank devs by net (not churn) | `hubpulse report --period last-month --by dev --metric net --sort net` |
+| Export a tree for a spreadsheet | `hubpulse report --period last-3-months --by dev --drilldown project --csv out.csv` |
+| Merge a developer's multiple emails | `hubpulse aliases bootstrap` → edit → `hubpulse aliases apply` |
+| Stop counting a new bot | add it to `ignoreAuthors`, then `hubpulse refresh --force` |
+| Exclude a new file pattern | add the glob to `ignoreFiles`, then `hubpulse rules apply` |
 | Include docs/lockfiles for once | add `--include-noise` to any report |
 
 ---
@@ -531,7 +547,7 @@ filetypes:
   see everything.
 - **Net vs churn:** net rewards deletion (a cleanup shows positive *removal*);
   churn measures total motion. Neither is "productivity."
-- The cache is **local and disposable** — delete `.cache/` and `ghstats refresh`
+- The cache is **local and disposable** — delete `.cache/` and `hubpulse refresh`
   to rebuild from scratch.
 
 ---
@@ -540,14 +556,14 @@ filetypes:
 
 | Symptom | Cause & fix |
 |---------|-------------|
-| `No data for that range. Run ghstats refresh first.` | The cache is empty or the window predates your synced history. Run `ghstats refresh` (or widen the window / `--since`). |
+| `No data for that range. Run hubpulse refresh first.` | The cache is empty or the window predates your synced history. Run `hubpulse refresh` (or widen the window / `--since`). |
 | `must supply --period or --since` | A `report` needs a time window. Add `--period` or `--since`. |
 | `gh` errors during `refresh` | `gh` isn't authenticated or lacks scopes. Run `gh auth status`, then `gh auth login` with `repo` + `read:org`. |
-| `ghstats: migrating cache (one-time filetype backfill)…` on stderr | Expected, once, after upgrading to the filetype feature. Harmless; not an error. |
-| A repo shows `not synced` in `ghstats repos` | It hasn't been cloned/ingested yet. Run `ghstats refresh` (optionally `--repos <name>`). |
-| A bot/person's commits still appear after ignoring them | Adding an ignore needs `ghstats refresh --force` to purge already-counted commits. |
-| One person's numbers are split across two names | Merge their identities: `ghstats aliases bootstrap` → edit `aliases.yaml` → `ghstats aliases apply`. |
-| `ghstats.config.yaml: "<key>" must be …` | The config has a wrong type for that key. Fix it to match the [reference table](#6-configuration-reference). |
+| `hubpulse: migrating cache (one-time filetype backfill)…` on stderr | Expected, once, after upgrading to the filetype feature. Harmless; not an error. |
+| A repo shows `not synced` in `hubpulse repos` | It hasn't been cloned/ingested yet. Run `hubpulse refresh` (optionally `--repos <name>`). |
+| A bot/person's commits still appear after ignoring them | Adding an ignore needs `hubpulse refresh --force` to purge already-counted commits. |
+| One person's numbers are split across two names | Merge their identities: `hubpulse aliases bootstrap` → edit `aliases.yaml` → `hubpulse aliases apply`. |
+| `hubpulse.config.yaml: "<key>" must be …` | The config has a wrong type for that key. Fix it to match the [reference table](#6-configuration-reference). |
 | A report errors on `--drilldown` | Check the [constraints](#53-drill-down-nested-breakdowns): no `--trend`, no `--by dev-project`, no duplicate dimensions. |
 
 ---
@@ -555,8 +571,8 @@ filetypes:
 ## 11. Command & flag cheat sheet
 
 ```
-ghstats refresh [--repos a,b] [--since YYYY-MM-DD] [--force]
-ghstats report  (--period last-week|last-month|last-3-months | --since YYYY-MM-DD [--until YYYY-MM-DD])
+hubpulse refresh [--org <name>] [--repos a,b] [--since YYYY-MM-DD] [--force]
+hubpulse report  (--period last-week|last-month|last-3-months | --since YYYY-MM-DD [--until YYYY-MM-DD])
                 [--by dev|project|filetype|dev-project]        (default dev)
                 [--drilldown <dim,dim>]                        (nest under --by; not with --trend)
                 [--metric all|net|churn|added|deleted]         (default all)
@@ -565,9 +581,9 @@ ghstats report  (--period last-week|last-month|last-3-months | --since YYYY-MM-D
                 [--repo <name>] [--dev <name>]
                 [--trend week|month]                           (not with --drilldown)
                 [--include-noise] [--csv <path>]
-ghstats repos
-ghstats aliases bootstrap | apply
-ghstats rules apply
+hubpulse repos  [--org <name>]
+hubpulse aliases bootstrap | apply
+hubpulse rules apply
 ```
 
 **The two things to remember:** `refresh` loads data over the network; everything

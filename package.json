@@ -1,18 +1,36 @@
 {
-  "name": "bluecopa-gh-stats",
+  "name": "hubpulse",
   "version": "0.1.0",
-  "description": "Developer LOC throughput analysis over the bluecopa GitHub org",
+  "description": "Developer LOC throughput analysis across any GitHub org or user — config-driven, gh-powered.",
   "type": "module",
+  "license": "MIT",
   "bin": {
-    "ghstats": "dist/cli.js"
+    "hubpulse": "dist/cli.js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "docs/USER_GUIDE.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "github",
+    "git",
+    "loc",
+    "code-stats",
+    "analytics",
+    "cli",
+    "gh",
+    "developer-metrics"
+  ],
   "scripts": {
     "dev": "tsx src/cli.ts",
     "build": "tsc",
     "start": "node dist/cli.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
   },
   "engines": {
     "node": ">=20"

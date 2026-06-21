@@ -1,7 +1,8 @@
-# bluecopa-gh-stats (`ghstats`)
+# hubpulse
 
-Developer LOC throughput across the **bluecopa** GitHub org, over time windows,
-ignoring non-code files, WIP repos, forks, and bots.
+Developer LOC throughput across **any** GitHub org or user, over time windows,
+ignoring non-code files, WIP repos, forks, and bots. Configure your org once (or pass
+`--org`) and `hubpulse` discovers, clones, ingests, and reports.
 
 > Throughput in lines of code is an **activity lens, not a performance score.**
 > A refactor that deletes 500 lines is real work; a generated client that adds
@@ -12,26 +13,41 @@ flag explained, worked examples, and recipes. This README is the quick reference
 
 ## Requirements
 - Node 20+
-- `git` and the GitHub CLI `gh`, authenticated with `repo` + `read:org`
-  (`gh auth status` to check).
+- `git` and the GitHub CLI `gh`, authenticated (`gh auth status` to check).
+  The `read:org` scope is needed only for org **auto-detection**; analyzing a
+  specific org/user works with `repo` scope.
 
 ## Install
+Clone & build (current):
 ```bash
 npm install
 npm run build
-npm link   # optional: makes `ghstats` available globally
+npm link   # optional: makes `hubpulse` available globally
 ```
 (Or run any command via `npm run dev -- <args>`.)
 
+Once published to npm, no clone is needed:
+```bash
+npx hubpulse report --org your-org --period last-month --by dev
+```
+
+## Choosing your org
+On first run with no org configured, `hubpulse` lists candidates from `gh`
+(your login + your orgs) and asks you to set one. Three ways to provide it:
+- pass `--org your-org` (works on `refresh` and `repos`), or
+- set `org: your-org` in `hubpulse.config.yaml`, or
+- pick from the auto-detected candidates the tool prints.
+"Org" can be a GitHub **organization or a personal account** — `gh repo list` accepts both.
+
 ## Quick start
 ```bash
-ghstats refresh                         # clone/fetch + ingest (first run is slowest)
-ghstats report --period last-month --by dev --sort churn
-ghstats report --period last-3-months --by project
-ghstats report --period last-3-months --by filetype                          # per-language breakdown
-ghstats report --period last-3-months --by dev --drilldown project,filetype  # dev → project → language
-ghstats report --since 2026-01-01 --until 2026-03-31 --dev Alice --trend month
-ghstats report --period last-week --by dev --csv out.csv
+hubpulse refresh --org your-org          # clone/fetch + ingest (first run is slowest)
+hubpulse report --period last-month --by dev --sort churn
+hubpulse report --period last-3-months --by project
+hubpulse report --period last-3-months --by filetype                          # per-language breakdown
+hubpulse report --period last-3-months --by dev --drilldown project,filetype  # dev → project → language
+hubpulse report --since 2026-01-01 --until 2026-03-31 --dev Alice --trend month
+hubpulse report --period last-week --by dev --csv out.csv
 ```
 
 **Drill-down** (`--drilldown <chain>`) nests a comma-separated **chain** of dimensions
@@ -44,16 +60,16 @@ CSV export flattens to leaf rows carrying every ancestor column. See the
 [User Guide](docs/USER_GUIDE.md#53-drill-down-nested-breakdowns) for the full picture.
 
 ## Tuning what counts
-1. **Repos / files / bots**: edit `ghstats.config.yaml` (created on first run).
+1. **Repos / files / bots**: edit `hubpulse.config.yaml` (created on first run).
    - `ignoreRepos`, `ignoreFiles` (globs, case-insensitive), `ignoreAuthors` (substrings), `includeForks`, `includeArchived`.
-   - After editing `ignoreFiles`, run `ghstats rules apply` — re-tags in-DB in under a second, **no re-clone**.
-   - After **adding** a bot to `ignoreAuthors` (or a repo to `ignoreRepos`), run `ghstats refresh --force` to purge already-ingested commits from those sources. (Removing an ignore needs only a plain `ghstats refresh`.)
+   - After editing `ignoreFiles`, run `hubpulse rules apply` — re-tags in-DB in under a second, **no re-clone**.
+   - After **adding** a bot to `ignoreAuthors` (or a repo to `ignoreRepos`), run `hubpulse refresh --force` to purge already-ingested commits from those sources. (Removing an ignore needs only a plain `hubpulse refresh`.)
    - `filetypes` maps languages → extensions for `--by filetype`. The ext→language fold happens at **report time**, so editing the map needs **no re-sync** — the next report just uses it.
 2. **Developer identities**:
    ```bash
-   ghstats aliases bootstrap   # writes aliases.yaml grouped by observed author
+   hubpulse aliases bootstrap   # writes aliases.yaml grouped by observed author
    # edit aliases.yaml to merge work/personal emails under one canonical name
-   ghstats aliases apply       # re-resolves in-DB, no re-clone
+   hubpulse aliases apply       # re-resolves in-DB, no re-clone
    ```
 
 ## How it works
