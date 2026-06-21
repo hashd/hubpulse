@@ -162,6 +162,15 @@ describe('FK cascade', () => {
   });
 });
 
+describe('queryReport unlimited (top <= 0)', () => {
+  it('top <= 0 returns all rows (no SQL limit); positive top still limits', () => {
+    const { db } = seed();
+    const base = { by: 'dev' as const, since: 1767000000, until: 1768000000, includeNoise: false, sort: 'churn' as const };
+    expect(queryReport(db, { ...base, top: 1 })).toHaveLength(1);
+    expect(queryReport(db, { ...base, top: 0 }).length).toBeGreaterThanOrEqual(2); // both devs
+  });
+});
+
 describe('openDb', () => {
   it('creates missing parent directories for a file-backed DB', () => {
     const root = mkdtempSync(join(tmpdir(), 'dbdir-'));

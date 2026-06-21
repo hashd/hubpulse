@@ -25,9 +25,16 @@ npm link   # optional: makes `ghstats` available globally
 ghstats refresh                         # clone/fetch + ingest (first run is slowest)
 ghstats report --period last-month --by dev --sort churn
 ghstats report --period last-3-months --by project
+ghstats report --period last-3-months --by dev --drilldown project   # per-dev project breakdown
 ghstats report --since 2026-01-01 --until 2026-03-31 --dev Alice --trend month
 ghstats report --period last-week --by dev --csv out.csv
 ```
+
+**Drill-down** (`--drilldown <dim>`) nests a secondary dimension under `--by`: each
+primary group shows a subtotal row, then its members indented beneath (ordered by
+`--sort`). `--top` limits the number of primary groups (all members are shown).
+Use `--by dev --drilldown project` or the inverse `--by project --drilldown dev`.
+Cannot be combined with `--trend`; CSV export stays flat (`dev,project` columns).
 
 ## Tuning what counts
 1. **Repos / files / bots**: edit `ghstats.config.yaml` (created on first run).

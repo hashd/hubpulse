@@ -9,7 +9,10 @@ import { discover } from './discovery.js';
 import {
   refresh, runReport, bootstrapAliasesFile, applyAliasesFromFile, applyRulesFromConfig,
 } from './pipeline.js';
-import { renderTable, toCsv } from './report.js';
+import {
+  renderTable, toCsv, resolveDrilldownPrimary, groupDrilldown, renderDrilldownTable,
+  type DrilldownDim,
+} from './report.js';
 import type { GroupBy, Metric, SortKey, Bucket } from './types.js';
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
@@ -39,6 +42,7 @@ program.command('report')
   .option('--since <date>', 'YYYY-MM-DD')
   .option('--until <date>', 'YYYY-MM-DD')
   .addOption(new Option('--by <dim>', 'grouping dimension').choices(['dev', 'project', 'dev-project']).default('dev'))
+  .addOption(new Option('--drilldown <dim>', 'nest a secondary dimension under --by (opposite of --by)').choices(['dev', 'project']))
   .addOption(new Option('--metric <m>', 'throughput metric').choices(['all', 'net', 'churn', 'added', 'deleted']).default('all'))
   .addOption(new Option('--sort <s>', 'sort column').choices(['churn', 'net', 'added', 'deleted', 'commits']).default('churn'))
   .option('--top <n>', 'limit rows', '25')
@@ -54,14 +58,38 @@ program.command('report')
     const by = opts.by as GroupBy;
     const metric = opts.metric as Metric;
     const trend = opts.trend as Bucket | undefined;
+    const sort = opts.sort as SortKey;
+    const top = parseInt(opts.top, 10);
+    const noData = () => console.log(pc.dim('No data for that range. Run `ghstats refresh` first.'));
+    const noiseNote = () => { if (!opts.includeNoise) console.log(pc.dim('(noise files excluded)')); };
+
+    // Drill-down: validate, then group the secondary dimension under the primary.
+    const primary = resolveDrilldownPrimary(by, opts.drilldown as DrilldownDim | undefined, trend);
+    if (primary) {
+      // Fetch the full dev×project set (top<=0 = no SQL limit); --top caps primary groups below.
+      const { rows } = runReport(db, {
+        by: 'dev-project', since: range.since, until: range.until,
+        includeNoise: !!opts.includeNoise, repo: opts.repo, dev: opts.dev, sort, top: -1,
+      });
+      if (rows.length === 0) { noData(); return; }
+      const groups = groupDrilldown(rows, primary, sort, top);
+      console.log(renderDrilldownTable(groups, primary, metric));
+      noiseNote();
+      if (opts.csv) {
+        writeFileSync(opts.csv, toCsv(groups.flatMap((g) => g.children), 'dev-project', metric), 'utf8');
+        console.log(pc.dim(`CSV written to ${opts.csv}`));
+      }
+      return;
+    }
+
     const { rows } = runReport(db, {
       by, since: range.since, until: range.until,
       includeNoise: !!opts.includeNoise, repo: opts.repo, dev: opts.dev,
-      sort: opts.sort as SortKey, top: parseInt(opts.top, 10), trend,
+      sort, top, trend,
     });
-    if (rows.length === 0) { console.log(pc.dim('No data for that range. Run `ghstats refresh` first.')); return; }
+    if (rows.length === 0) { noData(); return; }
     console.log(renderTable(rows, by, metric, trend));
-    if (!opts.includeNoise) console.log(pc.dim('(noise files excluded)'));
+    noiseNote();
     if (opts.csv) { writeFileSync(opts.csv, toCsv(rows, by, metric, trend), 'utf8'); console.log(pc.dim(`CSV written to ${opts.csv}`)); }
   });
 

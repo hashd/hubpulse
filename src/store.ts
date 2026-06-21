@@ -137,7 +137,9 @@ export function queryReport(db: Database.Database, q: ReportQuery): ReportRow[] 
   const orderBy = q.trend
     ? `${q.by === 'project' ? 'project' : 'dev'}, period`
     : `${sortCol} DESC`;
-  const limit = q.trend ? -1 : Math.max(1, Math.trunc(q.top));
+  // top <= 0 means "no limit" (used by the drill-down path, which limits primary
+  // groups in JS rather than capping the underlying dev×project rows in SQL).
+  const limit = q.trend || q.top <= 0 ? -1 : Math.max(1, Math.trunc(q.top));
 
   const sql = `
     SELECT ${selectCols.join(', ')},
