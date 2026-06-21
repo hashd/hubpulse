@@ -11,7 +11,7 @@ import { buildExtToLang } from '../src/filetypes.js';
 function makeRemote(): { url: string; branch: string } {
   const dir = mkdtempSync(join(tmpdir(), 'premote-'));
   const sh = (c: string, env?: NodeJS.ProcessEnv) => execSync(c, { cwd: dir, env: { ...process.env, ...env }, stdio: 'pipe' });
-  sh('git init -q'); sh('git config user.email kiran.d@bluecopa.com'); sh('git config user.name "Kiran Danduprolu"');
+  sh('git init -q'); sh('git config user.email kiran.d@example.com'); sh('git config user.name "Kiran Danduprolu"');
   writeFileSync(join(dir, 'src.ts'), 'a\nb\nc\n');
   writeFileSync(join(dir, 'README.md'), '# docs\nmore\n');
   sh('git add -A'); sh('git commit -q -m c1', { GIT_AUTHOR_DATE: '2026-03-01T00:00:00', GIT_COMMITTER_DATE: '2026-03-01T00:00:00' });
@@ -20,7 +20,7 @@ function makeRemote(): { url: string; branch: string } {
 }
 
 const baseCfg = (cacheRoot: string): Config => ({
-  org: 'bluecopa', cacheDir: cacheRoot, db: ':memory:', historyMonths: 6,
+  org: 'acme', cacheDir: cacheRoot, db: ':memory:', historyMonths: 6,
   includeArchived: false, includeForks: false, cloneUrlTemplate: '{name}',
   ignoreRepos: [], ignoreAuthors: ['[bot]'], ignoreFiles: ['*.md'], filetypes: {},
 });
@@ -38,11 +38,11 @@ describe('ingestOne + runReport', () => {
       includeNoise: false, sort: 'churn', top: 25 });
     expect(rows).toHaveLength(1);
     // src.ts = +3 ; README.md excluded
-    // NOTE (KNOWN PLAN BUG correction): there is no aliases.yaml and kiran.d@bluecopa.com is
+    // NOTE (KNOWN PLAN BUG correction): there is no aliases.yaml and kiran.d@example.com is
     // not a noreply address, so makeResolver's raw-email fallback (Task 3, locked) yields the
     // raw email as the canonical dev — not the display name. Original brief asserted
     // 'Kiran Danduprolu'; corrected to the raw email.
-    expect(rows[0]).toMatchObject({ dev: 'kiran.d@bluecopa.com', added: 3, deleted: 0, net: 3, churn: 3, commits: 1 });
+    expect(rows[0]).toMatchObject({ dev: 'kiran.d@example.com', added: 3, deleted: 0, net: 3, churn: 3, commits: 1 });
   });
 });
 

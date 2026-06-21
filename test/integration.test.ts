@@ -36,7 +36,7 @@ function makeRemote(): { url: string; branch: string } {
 }
 
 const cfg = (cacheRoot: string): Config => ({
-  org: 'bluecopa', cacheDir: cacheRoot, db: ':memory:', historyMonths: 12,
+  org: 'acme', cacheDir: cacheRoot, db: ':memory:', historyMonths: 12,
   includeArchived: false, includeForks: false, cloneUrlTemplate: '{name}',
   ignoreRepos: [], ignoreAuthors: ['[bot]'], ignoreFiles: ['*.md', '*.png'], filetypes: {},
 });

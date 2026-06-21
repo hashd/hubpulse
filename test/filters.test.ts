@@ -24,7 +24,7 @@ describe('makeIsIgnoredAuthor', () => {
     expect(ignored('github-actions[bot]', 'gh@x')).toBe(true);
   });
   it('keeps human authors', () => {
-    expect(ignored('Kiran Danduprolu', 'kiran.d@bluecopa.com')).toBe(false);
+    expect(ignored('Kiran Danduprolu', 'kiran.d@example.com')).toBe(false);
   });
   it('is case-insensitive', () => {
     expect(ignored('Renovate Bot', 'RENOVATE@whatever')).toBe(true);

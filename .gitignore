@@ -6,3 +6,7 @@ dist/
 # ghstats runtime-generated files (created in the working dir at run time)
 ghstats.config.yaml
 aliases.yaml
+
+# superpowers workflow artifacts (plans, specs, SDD scratch) — kept local, not in the repo
+docs/superpowers/
+.superpowers/

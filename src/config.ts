@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Config } from './types.js';
+import { migrateLegacyArtifacts } from './migrate.js';
 
 export const DEFAULT_IGNORE_FILES: string[] = [
   // Docs & prose
@@ -40,20 +41,50 @@ export const DEFAULT_FILETYPES: Record<string, string[]> = {
 };
 
 export const DEFAULT_CONFIG: Config = {
-  org: 'bluecopa',
+  org: '',
   cacheDir: '.cache/repos',
-  db: '.cache/ghstats.db',
+  db: '.cache/hubpulse.db',
   historyMonths: 6,
   includeArchived: false,
   includeForks: false,
   cloneUrlTemplate: 'git@github.com:{org}/{name}.git',
-  ignoreRepos: ['local-dev-infra', 'bluecopa-seed'],
+  ignoreRepos: [],
   ignoreAuthors: ['[bot]', 'dependabot', 'renovate', 'github-actions'],
   ignoreFiles: DEFAULT_IGNORE_FILES,
   filetypes: DEFAULT_FILETYPES,
 };
 
-const CONFIG_NAME = 'ghstats.config.yaml';
+const CONFIG_NAME = 'hubpulse.config.yaml';
+
+/**
+ * Commented YAML template written on first run. The scalar knobs get inline comments;
+ * the large ignoreFiles/filetypes lists are generated from the default constants so there
+ * is a single source of truth (no drift between DEFAULT_CONFIG and the template).
+ */
+function configTemplate(): string {
+  const header = [
+    '# hubpulse configuration',
+    '',
+    "org: ''                 # REQUIRED: your GitHub org or username (or pass --org)",
+    'cacheDir: .cache/repos  # where shallow clones live',
+    'db: .cache/hubpulse.db  # SQLite cache of ingested commits',
+    'historyMonths: 6        # how far back the first ingest reaches',
+    'includeArchived: false',
+    'includeForks: false',
+    '# Use https://github.com/{org}/{name}.git for HTTPS, or change host for GH Enterprise',
+    'cloneUrlTemplate: git@github.com:{org}/{name}.git',
+    'ignoreRepos: []         # repo names to skip entirely',
+    'ignoreAuthors:          # substrings; commits by matching authors are dropped',
+    ...DEFAULT_CONFIG.ignoreAuthors.map((a) => `  - ${JSON.stringify(a)}`),
+    '',
+    '# Files below are excluded from code counts (globs, case-insensitive).',
+    '# Edit then run `hubpulse rules apply` — re-tags in-DB, no re-clone.',
+    '# `filetypes` maps languages -> extensions for `--by filetype` (applied at report time).',
+    '',
+  ].join('\n');
+  const rest = stringify({ ignoreFiles: DEFAULT_IGNORE_FILES, filetypes: DEFAULT_FILETYPES });
+  return header + rest;
+}
 
 const STRING_KEYS = ['org', 'cacheDir', 'db', 'cloneUrlTemplate'] as const;
 const NUMBER_KEYS = ['historyMonths'] as const;
@@ -92,9 +123,10 @@ function validateUserConfig(user: Record<string, unknown>): void {
 }
 
 export function loadConfig(cwd: string): Config {
+  migrateLegacyArtifacts(cwd); // rename pre-hubpulse artifacts before any config/db access
   const path = join(cwd, CONFIG_NAME);
   if (!existsSync(path)) {
-    writeFileSync(path, stringify(DEFAULT_CONFIG), 'utf8');
+    writeFileSync(path, configTemplate(), 'utf8');
     return { ...DEFAULT_CONFIG };
   }
   const user = (parse(readFileSync(path, 'utf8')) ?? {}) as Record<string, unknown>;

@@ -60,7 +60,7 @@ function ensureExtColumn(db: Database.Database): void {
   if (paths.length > 0) {
     // one-time backfill can take a moment on a large cache; tell the user, on stderr
     // (stdout carries report tables / CSV and must stay clean)
-    console.error('ghstats: migrating cache (one-time filetype backfill)…');
+    console.error('hubpulse: migrating cache (one-time filetype backfill)…');
   }
   const upd = db.prepare('UPDATE file_changes SET ext = ? WHERE path = ?');
   db.transaction(() => {

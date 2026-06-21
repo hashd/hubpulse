@@ -176,7 +176,7 @@ describe('queryReport unlimited (top <= 0)', () => {
 describe('openDb', () => {
   it('creates missing parent directories for a file-backed DB', () => {
     const root = mkdtempSync(join(tmpdir(), 'dbdir-'));
-    const dbPath = join(root, 'nested', 'sub', 'ghstats.db');
+    const dbPath = join(root, 'nested', 'sub', 'hubpulse.db');
     expect(existsSync(join(root, 'nested'))).toBe(false);
     const db = openDb(dbPath); // must not throw
     expect(existsSync(dbPath)).toBe(true);

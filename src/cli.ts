@@ -3,6 +3,7 @@ import { Command, Option } from 'commander';
 import pc from 'picocolors';
 import { writeFileSync } from 'node:fs';
 import { loadConfig } from './config.js';
+import { resolveOwner } from './org.js';
 import { openDb, lastSyncedAt } from './store.js';
 import { resolveRange, dayStartEpoch } from './periods.js';
 import { discover } from './discovery.js';
@@ -17,18 +18,21 @@ import type { GroupBy, Metric, SortKey, Bucket, Dimension } from './types.js';
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const program = new Command();
-program.name('ghstats').description('Developer LOC throughput over the bluecopa GitHub org');
+program.name('hubpulse').description('Developer LOC throughput across any GitHub org or user');
 
 program.command('refresh')
   .description('discover → sync → ingest (incremental)')
+  .option('--org <name>', 'GitHub org or user (overrides config.org)')
   .option('--repos <names>', 'comma-separated repo names to limit to')
   .option('--since <date>', 'YYYY-MM-DD; override config historyMonths window')
   .option('--force', 'purge & re-ingest in-window commits (apply newly-ignored authors/repos)', false)
   .action(async (opts) => {
     const config = loadConfig(process.cwd());
+    const owner = await resolveOwner(config, opts.org);
+    const cfg = { ...config, org: owner };
     const repos = opts.repos ? String(opts.repos).split(',').map((s: string) => s.trim()) : undefined;
     const sinceEpoch = opts.since ? dayStartEpoch(opts.since) : undefined;
-    const res = await refresh(config, nowEpoch(), { repos, sinceEpoch, force: !!opts.force });
+    const res = await refresh(cfg, nowEpoch(), { repos, sinceEpoch, force: !!opts.force });
     console.log(pc.green(`Refreshed ${res.repos} repos, ingested ${res.commits} new commits.`));
     if (res.failures.length) {
       console.log(pc.yellow(`${res.failures.length} repo(s) had issues:`));
@@ -60,7 +64,7 @@ program.command('report')
     const trend = opts.trend as Bucket | undefined;
     const sort = opts.sort as SortKey;
     const top = parseInt(opts.top, 10);
-    const noData = () => console.log(pc.dim('No data for that range. Run `ghstats refresh` first.'));
+    const noData = () => console.log(pc.dim('No data for that range. Run `hubpulse refresh` first.'));
     const noiseNote = () => { if (!opts.includeNoise) console.log(pc.dim('(noise files excluded)')); };
 
     // Drill-down: validate the chain, build the tree from one query per level.
@@ -106,7 +110,7 @@ aliases.command('bootstrap')
     const config = loadConfig(process.cwd());
     const db = openDb(config.db);
     const path = bootstrapAliasesFile(db, process.cwd());
-    console.log(pc.green(`Wrote ${path}. Edit it, then run \`ghstats aliases apply\`.`));
+    console.log(pc.green(`Wrote ${path}. Edit it, then run \`hubpulse aliases apply\`.`));
   });
 aliases.command('apply')
   .description('re-resolve canonical developer in-DB after editing aliases.yaml')
@@ -129,9 +133,11 @@ rules.command('apply')
 
 program.command('repos')
   .description('list discovered repos (included) and last-synced status')
-  .action(async () => {
+  .option('--org <name>', 'GitHub org or user (overrides config.org)')
+  .action(async (opts) => {
     const config = loadConfig(process.cwd());
-    const targets = await discover(config);
+    const owner = await resolveOwner(config, opts.org);
+    const targets = await discover({ ...config, org: owner });
     const db = openDb(config.db);
     for (const t of targets) {
       const synced = lastSyncedAt(db, t.name);

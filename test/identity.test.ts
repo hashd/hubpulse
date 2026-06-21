@@ -13,7 +13,7 @@ describe('parseNoreply', () => {
     expect(parseNoreply('alice@users.noreply.github.com')).toBe('alice');
   });
   it('returns null for normal email', () => {
-    expect(parseNoreply('alice@bluecopa.com')).toBeNull();
+    expect(parseNoreply('alice@example.com')).toBeNull();
   });
 });
 
@@ -26,7 +26,7 @@ describe('makeResolver precedence', () => {
     expect(resolve('whoever', 'alice@personal.com')).toBe('Alice');     // by email
     expect(resolve('Bob B', 'unknown@x.com')).toBe('BobByName');        // by name
     expect(resolve('x', '99+carol@users.noreply.github.com')).toBe('carol'); // noreply
-    expect(resolve('x', 'dave@bluecopa.com')).toBe('dave@bluecopa.com'); // raw email
+    expect(resolve('x', 'dave@example.com')).toBe('dave@example.com'); // raw email
   });
 });
 
@@ -55,11 +55,11 @@ describe('bootstrapAliasesYaml', () => {
     const yaml = bootstrapAliasesYaml([
       { author_name: 'Alice', author_email: 'alice@work.com' },      // already known -> skip
       { author_name: 'Carol', author_email: '99+carol@users.noreply.github.com' }, // noreply -> carol
-      { author_name: 'Dave', author_email: 'dave@bluecopa.com' },    // raw email
+      { author_name: 'Dave', author_email: 'dave@example.com' },    // raw email
     ], p);
     const doc = parse(yaml);
     expect(doc.Alice).toEqual(['alice@work.com']);
     expect(doc.carol).toEqual(['99+carol@users.noreply.github.com']);
-    expect(doc['dave@bluecopa.com']).toEqual(['dave@bluecopa.com']);
+    expect(doc['dave@example.com']).toEqual(['dave@example.com']);
   });
 });
