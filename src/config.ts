@@ -24,6 +24,21 @@ export const DEFAULT_IGNORE_FILES: string[] = [
   'vendor/**', 'node_modules/**', '.venv/**', '__pycache__/**',
 ];
 
+export const DEFAULT_FILETYPES: Record<string, string[]> = {
+  TypeScript: ['ts', 'tsx', 'mts', 'cts'],
+  JavaScript: ['js', 'jsx', 'mjs', 'cjs'],
+  Python: ['py', 'pyi'],
+  SQL: ['sql'],
+  Go: ['go'],
+  Rust: ['rs'],
+  Java: ['java', 'kt'],
+  Shell: ['sh', 'bash', 'zsh'],
+  Config: ['json', 'yaml', 'yml', 'toml', 'ini', 'env', 'conf', 'properties'],
+  Web: ['html', 'htm', 'css', 'scss', 'sass', 'less', 'vue', 'svelte'],
+  'Proto/IDL': ['proto', 'graphql', 'gql'],
+  Docs: ['md', 'mdx', 'rst', 'txt'],
+};
+
 export const DEFAULT_CONFIG: Config = {
   org: 'bluecopa',
   cacheDir: '.cache/repos',
@@ -35,6 +50,7 @@ export const DEFAULT_CONFIG: Config = {
   ignoreRepos: ['local-dev-infra', 'bluecopa-seed'],
   ignoreAuthors: ['[bot]', 'dependabot', 'renovate', 'github-actions'],
   ignoreFiles: DEFAULT_IGNORE_FILES,
+  filetypes: DEFAULT_FILETYPES,
 };
 
 const CONFIG_NAME = 'ghstats.config.yaml';
@@ -64,6 +80,14 @@ function validateUserConfig(user: Record<string, unknown>): void {
         bad(key, 'a list of strings');
       }
     }
+  }
+  if ('filetypes' in user) {
+    const v = user.filetypes;
+    const ok = v !== null && typeof v === 'object' && !Array.isArray(v)
+      && Object.values(v as Record<string, unknown>).every(
+        (arr) => Array.isArray(arr) && arr.every((e) => typeof e === 'string'),
+      );
+    if (!ok) bad('filetypes', 'a map of language -> list of extensions');
   }
 }
 

@@ -3,9 +3,10 @@ import { execSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb } from '../src/store.js';
-import { ingestOne, runReport } from '../src/pipeline.js';
+import { openDb, ingestCommits } from '../src/store.js';
+import { ingestOne, runReport, runHierarchy } from '../src/pipeline.js';
 import type { Config, RepoTarget } from '../src/types.js';
+import { buildExtToLang } from '../src/filetypes.js';
 
 function makeRemote(): { url: string; branch: string } {
   const dir = mkdtempSync(join(tmpdir(), 'premote-'));
@@ -21,7 +22,7 @@ function makeRemote(): { url: string; branch: string } {
 const baseCfg = (cacheRoot: string): Config => ({
   org: 'bluecopa', cacheDir: cacheRoot, db: ':memory:', historyMonths: 6,
   includeArchived: false, includeForks: false, cloneUrlTemplate: '{name}',
-  ignoreRepos: [], ignoreAuthors: ['[bot]'], ignoreFiles: ['*.md'],
+  ignoreRepos: [], ignoreAuthors: ['[bot]'], ignoreFiles: ['*.md'], filetypes: {},
 });
 
 describe('ingestOne + runReport', () => {
@@ -67,5 +68,31 @@ describe('ingestOne --force purges newly-ignored authors', () => {
     cfg.ignoreAuthors = ['[bot]']; // now ignore bots; force purges + re-ingests
     await ingestOne(db, target, cfg, 0, { force: true });
     expect((db.prepare('SELECT COUNT(*) n FROM commits').get() as { n: number }).n).toBe(1);
+  });
+});
+
+describe('runHierarchy', () => {
+  it('returns one row-set per prefix level, finest carrying all dims', () => {
+    const db = openDb(':memory:');
+    db.prepare("INSERT INTO repos (name, default_branch) VALUES ('api','main')").run();
+    ingestCommits(db, 'api', [
+      { sha: 'c1', name: 'A', email: 'a@x', epoch: 1767205800, files: [
+        { added: 100, deleted: 10, path: 'src/a.ts' },
+        { added: 7, deleted: 1, path: 'q.sql' },
+      ]},
+    ], { resolve: (_n, e) => e, isCode: () => true, isIgnoredAuthor: () => false });
+
+    const langMap = buildExtToLang({ TypeScript: ['ts'], SQL: ['sql'] });
+    const dims = ['dev', 'project', 'filetype'] as const;
+    const rowsPerLevel = runHierarchy(db,
+      { since: 1767000000, until: 1768000000, includeNoise: false, sort: 'churn' },
+      [...dims], langMap);
+
+    expect(rowsPerLevel).toHaveLength(3);
+    expect(rowsPerLevel[0][0]).toMatchObject({ dev: 'a@x' });          // level 1: dev only
+    expect(rowsPerLevel[1][0]).toMatchObject({ dev: 'a@x', project: 'api' }); // level 2: dev+project
+    const finest = rowsPerLevel[2];
+    expect(finest.some((r) => r.filetype === 'TypeScript')).toBe(true); // level 3 has filetype
+    expect(finest.some((r) => r.filetype === 'SQL')).toBe(true);
   });
 });

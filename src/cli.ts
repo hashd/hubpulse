@@ -7,13 +7,13 @@ import { openDb, lastSyncedAt } from './store.js';
 import { resolveRange, dayStartEpoch } from './periods.js';
 import { discover } from './discovery.js';
 import {
-  refresh, runReport, bootstrapAliasesFile, applyAliasesFromFile, applyRulesFromConfig,
+  refresh, runReport, runHierarchy, bootstrapAliasesFile, applyAliasesFromFile, applyRulesFromConfig,
 } from './pipeline.js';
 import {
-  renderTable, toCsv, resolveDrilldownPrimary, groupDrilldown, renderDrilldownTable,
-  type DrilldownDim,
+  renderTable, toCsv, resolveHierarchy, buildDrillTree, renderDrillTree, drillTreeToCsv,
 } from './report.js';
-import type { GroupBy, Metric, SortKey, Bucket } from './types.js';
+import { buildExtToLang } from './filetypes.js';
+import type { GroupBy, Metric, SortKey, Bucket, Dimension } from './types.js';
 
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const program = new Command();
@@ -41,8 +41,8 @@ program.command('report')
   .addOption(new Option('--period <p>', 'time range preset').choices(['last-week', 'last-month', 'last-3-months']))
   .option('--since <date>', 'YYYY-MM-DD')
   .option('--until <date>', 'YYYY-MM-DD')
-  .addOption(new Option('--by <dim>', 'grouping dimension').choices(['dev', 'project', 'dev-project']).default('dev'))
-  .addOption(new Option('--drilldown <dim>', 'nest a secondary dimension under --by (opposite of --by)').choices(['dev', 'project']))
+  .addOption(new Option('--by <dim>', 'grouping dimension').choices(['dev', 'project', 'filetype', 'dev-project']).default('dev'))
+  .option('--drilldown <chain>', 'comma-separated dims to nest under --by (e.g. project,filetype)')
   .addOption(new Option('--metric <m>', 'throughput metric').choices(['all', 'net', 'churn', 'added', 'deleted']).default('all'))
   .addOption(new Option('--sort <s>', 'sort column').choices(['churn', 'net', 'added', 'deleted', 'commits']).default('churn'))
   .option('--top <n>', 'limit rows', '25')
@@ -63,29 +63,35 @@ program.command('report')
     const noData = () => console.log(pc.dim('No data for that range. Run `ghstats refresh` first.'));
     const noiseNote = () => { if (!opts.includeNoise) console.log(pc.dim('(noise files excluded)')); };
 
-    // Drill-down: validate, then group the secondary dimension under the primary.
-    const primary = resolveDrilldownPrimary(by, opts.drilldown as DrilldownDim | undefined, trend);
-    if (primary) {
-      // Fetch the full dev×project set (top<=0 = no SQL limit); --top caps primary groups below.
-      const { rows } = runReport(db, {
-        by: 'dev-project', since: range.since, until: range.until,
-        includeNoise: !!opts.includeNoise, repo: opts.repo, dev: opts.dev, sort, top: -1,
-      });
-      if (rows.length === 0) { noData(); return; }
-      const groups = groupDrilldown(rows, primary, sort, top);
-      console.log(renderDrilldownTable(groups, primary, metric));
+    // Drill-down: validate the chain, build the tree from one query per level.
+    const drilldownChain = opts.drilldown
+      ? (String(opts.drilldown).split(',').map((s) => s.trim()).filter(Boolean) as Dimension[])
+      : undefined;
+    const hierarchy = resolveHierarchy(by, drilldownChain, trend);
+    if (hierarchy) {
+      const langMap = hierarchy.includes('filetype')
+        ? buildExtToLang(config.filetypes)
+        : new Map<string, string>();
+      const rowsPerLevel = runHierarchy(db, {
+        since: range.since, until: range.until, includeNoise: !!opts.includeNoise,
+        repo: opts.repo, dev: opts.dev, sort,
+      }, hierarchy, langMap);
+      if (rowsPerLevel[0].length === 0) { noData(); return; }
+      const roots = buildDrillTree(rowsPerLevel, hierarchy, sort, top);
+      console.log(renderDrillTree(roots, hierarchy, metric));
       noiseNote();
       if (opts.csv) {
-        writeFileSync(opts.csv, toCsv(groups.flatMap((g) => g.children), 'dev-project', metric), 'utf8');
+        writeFileSync(opts.csv, drillTreeToCsv(roots, hierarchy, metric), 'utf8');
         console.log(pc.dim(`CSV written to ${opts.csv}`));
       }
       return;
     }
 
+    const flatLangMap = by === 'filetype' ? buildExtToLang(config.filetypes) : undefined;
     const { rows } = runReport(db, {
       by, since: range.since, until: range.until,
       includeNoise: !!opts.includeNoise, repo: opts.repo, dev: opts.dev,
-      sort, top, trend,
+      sort, top, trend, langMap: flatLangMap,
     });
     if (rows.length === 0) { noData(); return; }
     console.log(renderTable(rows, by, metric, trend));

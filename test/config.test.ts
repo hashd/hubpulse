@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig, cloneUrlFor, DEFAULT_IGNORE_FILES } from '../src/config.js';
+import { loadConfig, cloneUrlFor, DEFAULT_IGNORE_FILES, DEFAULT_FILETYPES } from '../src/config.js';
 
 describe('loadConfig', () => {
   it('writes a default config file when none exists and returns defaults', () => {
@@ -50,5 +50,33 @@ describe('cloneUrlFor', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
     const cfg = loadConfig(dir);
     expect(cloneUrlFor(cfg, 'connectors')).toBe('git@github.com:bluecopa/connectors.git');
+  });
+});
+
+describe('config filetypes', () => {
+  it('ships a default language map containing TypeScript', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    const cfg = loadConfig(dir);
+    expect(cfg.filetypes).toEqual(DEFAULT_FILETYPES);
+    expect(cfg.filetypes.TypeScript).toContain('ts');
+  });
+
+  it('lets a user replace the filetypes map', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'ghstats.config.yaml'), 'filetypes:\n  Python:\n    - py\n');
+    const cfg = loadConfig(dir);
+    expect(cfg.filetypes).toEqual({ Python: ['py'] });
+  });
+
+  it('rejects a non-object filetypes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'ghstats.config.yaml'), 'filetypes: nope\n');
+    expect(() => loadConfig(dir)).toThrow(/filetypes/);
+  });
+
+  it('rejects filetypes whose values are not string arrays', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+    writeFileSync(join(dir, 'ghstats.config.yaml'), 'filetypes:\n  TypeScript: 5\n');
+    expect(() => loadConfig(dir)).toThrow(/filetypes/);
   });
 });

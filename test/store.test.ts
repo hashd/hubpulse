@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, upsertRepo, ingestCommits, applyRules, applyAliases, distinctAuthors, queryReport } from '../src/store.js';
 import type { CommitRecord } from '../src/types.js';
+import { buildExtToLang } from '../src/filetypes.js';
+import Database from 'better-sqlite3';
 
 function seed() {
   const db = openDb(':memory:');
@@ -179,5 +181,98 @@ describe('openDb', () => {
     const db = openDb(dbPath); // must not throw
     expect(existsSync(dbPath)).toBe(true);
     db.close();
+  });
+});
+
+describe('queryReport by filetype', () => {
+  function seedLang() {
+    const db = openDb(':memory:');
+    upsertRepo(db, 'api', 'main');
+    ingestCommits(db, 'api', [
+      { sha: 'c1', name: 'A', email: 'a@x', epoch: 1767205800, files: [
+        { added: 100, deleted: 10, path: 'src/a.ts' },
+        { added: 20, deleted: 5, path: 'src/b.tsx' },   // folds with .ts -> TypeScript
+        { added: 7, deleted: 1, path: 'q.sql' },
+        { added: 9, deleted: 0, path: 'main.go' },       // unmapped -> Other
+        { added: 4, deleted: 0, path: 'Makefile' },      // ext '' -> Other
+      ]},
+    ], { resolve: (_n, e) => e, isCode: () => true, isIgnoredAuthor: () => false });
+    return db;
+  }
+  const LANG = buildExtToLang({ TypeScript: ['ts', 'tsx'], SQL: ['sql'] });
+  const base = { since: 1767000000, until: 1768000000, includeNoise: false, sort: 'churn' as const, top: 25 };
+
+  it('folds extensions into languages and sums LOC exactly', () => {
+    const db = seedLang();
+    const rows = queryReport(db, { by: 'filetype', langMap: LANG, ...base });
+    const ts = rows.find((r) => r.filetype === 'TypeScript')!;
+    expect(ts).toMatchObject({ added: 120, deleted: 15, net: 105, churn: 135 });
+    expect(rows.find((r) => r.filetype === 'SQL')!).toMatchObject({ added: 7, deleted: 1 });
+  });
+
+  it('buckets unmapped extensions and extensionless files into Other', () => {
+    const db = seedLang();
+    const rows = queryReport(db, { by: 'filetype', langMap: LANG, ...base });
+    const other = rows.find((r) => r.filetype === 'Other')!;
+    expect(other).toMatchObject({ added: 13, deleted: 0 }); // main.go (9) + Makefile (4)
+  });
+
+  it('returns (dev, filetype) rows when both dims are requested', () => {
+    const db = seedLang();
+    const rows = queryReport(db, { by: 'dev', dims: ['dev', 'filetype'], langMap: LANG, ...base });
+    expect(rows.every((r) => typeof r.dev === 'string' && typeof r.filetype === 'string')).toBe(true);
+    expect(rows.some((r) => r.dev === 'a@x' && r.filetype === 'TypeScript')).toBe(true);
+  });
+
+  it('throws when a filetype dim is requested without a langMap', () => {
+    const db = seedLang();
+    expect(() => queryReport(db, { by: 'filetype', ...base })).toThrow(/langMap/);
+  });
+});
+
+describe('ext column', () => {
+  it('fresh DB has the ext column and idx_fc_ext index', () => {
+    const db = openDb(':memory:');
+    const cols = db.prepare('PRAGMA table_info(file_changes)').all() as { name: string }[];
+    expect(cols.some((c) => c.name === 'ext')).toBe(true);
+    const idx = db.prepare('PRAGMA index_list(file_changes)').all() as { name: string }[];
+    expect(idx.some((i) => i.name === 'idx_fc_ext')).toBe(true);
+  });
+
+  it('ingestCommits stores the raw extension per file row', () => {
+    const { db } = seed();
+    expect(db.prepare("SELECT ext FROM file_changes WHERE path='src/app.ts'").get()).toMatchObject({ ext: 'ts' });
+    expect(db.prepare("SELECT ext FROM file_changes WHERE path='README.md'").get()).toMatchObject({ ext: 'md' });
+    expect(db.prepare("SELECT ext FROM file_changes WHERE path='logo.png'").get()).toMatchObject({ ext: 'png' });
+  });
+
+  it('backfills ext on a pre-migration DB that lacks the column (no re-sync)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'extmig-'));
+    const dbPath = join(root, 'old.db');
+    // seed an OLD-schema DB: file_changes WITHOUT the ext column
+    const raw = new Database(dbPath);
+    raw.exec(`
+      CREATE TABLE repos (name TEXT PRIMARY KEY, default_branch TEXT NOT NULL, last_synced_sha TEXT, last_synced_at TEXT);
+      CREATE TABLE commits (sha TEXT PRIMARY KEY, repo TEXT NOT NULL, author_name TEXT NOT NULL, author_email TEXT NOT NULL, canonical_dev TEXT NOT NULL, authored_at INTEGER NOT NULL);
+      CREATE TABLE file_changes (sha TEXT NOT NULL, path TEXT NOT NULL, added INTEGER, deleted INTEGER, is_code INTEGER NOT NULL DEFAULT 1);
+    `);
+    raw.prepare("INSERT INTO repos VALUES ('api','main',NULL,NULL)").run();
+    raw.prepare("INSERT INTO commits VALUES ('s1','api','A','a@x','a@x',1767205800)").run();
+    const insF = raw.prepare('INSERT INTO file_changes (sha,path,added,deleted,is_code) VALUES (?,?,?,?,?)');
+    insF.run('s1', 'src/app.ts', 10, 2, 1);
+    insF.run('s1', 'Dockerfile', 3, 0, 1);
+    raw.close();
+
+    const db = openDb(dbPath); // runs migrate -> ensureExtColumn -> backfill
+    const cols = db.prepare('PRAGMA table_info(file_changes)').all() as { name: string }[];
+    expect(cols.some((c) => c.name === 'ext')).toBe(true);
+    expect(db.prepare("SELECT ext FROM file_changes WHERE path='src/app.ts'").get()).toMatchObject({ ext: 'ts' });
+    expect(db.prepare("SELECT ext FROM file_changes WHERE path='Dockerfile'").get()).toMatchObject({ ext: '' });
+    db.close();
+
+    // idempotent: opening again does not throw
+    const db2 = openDb(dbPath);
+    expect(() => db2.prepare('SELECT ext FROM file_changes').all()).not.toThrow();
+    db2.close();
   });
 });

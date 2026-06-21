@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import { join } from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import type { Config, RepoTarget, ReportQuery, ReportRow } from './types.js';
+import type { Config, RepoTarget, ReportQuery, ReportRow, Dimension, SortKey } from './types.js';
 import { discover } from './discovery.js';
 import { syncRepo, repoCacheDir, remoteRef } from './sync.js';
 import { runGitLog } from './gitLog.js';
@@ -67,6 +67,30 @@ export async function refresh(
 
 export function runReport(db: Database.Database, q: ReportQuery): { rows: ReportRow[] } {
   return { rows: queryReport(db, q) };
+}
+
+/**
+ * Run one queryReport per hierarchy prefix (coarsest..finest), returning a row-set
+ * per level. SQLite has no ROLLUP, so subtotals come from per-level GROUP BYs; each
+ * level fetches with no SQL limit (the tree caps level-1 in JS). `langMap` is used
+ * only by levels whose prefix includes the filetype dimension.
+ */
+export function runHierarchy(
+  db: Database.Database,
+  base: { since: number; until: number; includeNoise: boolean; repo?: string; dev?: string; sort: SortKey },
+  dims: Dimension[],
+  langMap: ReadonlyMap<string, string>,
+): ReportRow[][] {
+  const rowsPerLevel: ReportRow[][] = [];
+  for (let k = 1; k <= dims.length; k++) {
+    const q: ReportQuery = {
+      by: dims[0], dims: dims.slice(0, k), langMap, top: -1,
+      since: base.since, until: base.until, includeNoise: base.includeNoise,
+      repo: base.repo, dev: base.dev, sort: base.sort,
+    };
+    rowsPerLevel.push(queryReport(db, q));
+  }
+  return rowsPerLevel;
 }
 
 export function bootstrapAliasesFile(db: Database.Database, cwd: string): string {

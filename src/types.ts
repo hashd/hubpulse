@@ -9,6 +9,7 @@ export interface Config {
   ignoreRepos: string[];
   ignoreAuthors: string[];  // case-insensitive substring match against name OR email
   ignoreFiles: string[];    // picomatch globs
+  filetypes: Record<string, string[]>; // language -> extensions (no dot); ext->lang fold at query time
 }
 
 export interface RawRepo {
@@ -39,7 +40,8 @@ export interface CommitRecord {
   files: FileChange[];
 }
 
-export type GroupBy = 'dev' | 'project' | 'dev-project';
+export type Dimension = 'dev' | 'project' | 'filetype';
+export type GroupBy = 'dev' | 'project' | 'filetype' | 'dev-project';
 export type Metric = 'all' | 'net' | 'churn' | 'added' | 'deleted';
 export type SortKey = 'churn' | 'net' | 'added' | 'deleted' | 'commits';
 export type Bucket = 'week' | 'month';
@@ -47,6 +49,7 @@ export type Bucket = 'week' | 'month';
 export interface ReportRow {
   dev?: string;
   project?: string;
+  filetype?: string;
   period?: string;
   commits: number;
   added: number;
@@ -57,6 +60,8 @@ export interface ReportRow {
 
 export interface ReportQuery {
   by: GroupBy;
+  dims?: Dimension[];                       // ordered grouping; overrides `by` when set
+  langMap?: ReadonlyMap<string, string>;    // ext -> language; REQUIRED when a dim is 'filetype'
   since: number; // epoch seconds, inclusive
   until: number; // epoch seconds, inclusive
   includeNoise: boolean;

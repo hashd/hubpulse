@@ -1,14 +1,26 @@
 import { describe, it, expect } from 'vitest';
 import {
   formatNumber, formatNet, columnsFor, renderTable, toCsv,
-  groupDrilldown, renderDrilldownTable, resolveDrilldownPrimary,
+  resolveHierarchy, buildDrillTree, renderDrillTree, drillTreeToCsv,
+  type DrillNode,
 } from '../src/report.js';
 import type { ReportRow } from '../src/types.js';
 
-const DP_ROWS: ReportRow[] = [
-  { dev: 'Alice', project: 'api', commits: 10, added: 100, deleted: 20, net: 80, churn: 120 },
-  { dev: 'Alice', project: 'web', commits: 5, added: 50, deleted: 10, net: 40, churn: 60 },
-  { dev: 'Bob', project: 'api', commits: 8, added: 200, deleted: 50, net: 150, churn: 250 },
+// Per-level rows for hierarchy ['dev','project','filetype'] (as runHierarchy would return).
+const L1: ReportRow[] = [ // by dev
+  { dev: 'satya', commits: 30, added: 300, deleted: 100, net: 200, churn: 400 },
+  { dev: 'ravi',  commits: 10, added: 150, deleted: 20,  net: 130, churn: 170 },
+];
+const L2: ReportRow[] = [ // by dev, project
+  { dev: 'satya', project: 'bluedb', commits: 20, added: 200, deleted: 60, net: 140, churn: 260 },
+  { dev: 'satya', project: 'samyx',  commits: 10, added: 100, deleted: 40, net: 60,  churn: 140 },
+  { dev: 'ravi',  project: 'bluedb', commits: 10, added: 150, deleted: 20, net: 130, churn: 170 },
+];
+const L3: ReportRow[] = [ // by dev, project, filetype
+  { dev: 'satya', project: 'bluedb', filetype: 'TypeScript', commits: 0, added: 160, deleted: 50, net: 110, churn: 210 },
+  { dev: 'satya', project: 'bluedb', filetype: 'SQL',        commits: 0, added: 40,  deleted: 10, net: 30,  churn: 50 },
+  { dev: 'satya', project: 'samyx',  filetype: 'TypeScript', commits: 0, added: 100, deleted: 40, net: 60,  churn: 140 },
+  { dev: 'ravi',  project: 'bluedb', filetype: 'TypeScript', commits: 0, added: 150, deleted: 20, net: 130, churn: 170 },
 ];
 
 const ROWS: ReportRow[] = [
@@ -68,84 +80,100 @@ describe('toCsv', () => {
   });
 });
 
-describe('groupDrilldown', () => {
-  it('groups by primary, subtotals = sum of children, orders groups + children by sort desc', () => {
-    const groups = groupDrilldown(DP_ROWS, 'dev', 'churn', 25);
-    expect(groups.map((g) => g.subtotal.dev)).toEqual(['Bob', 'Alice']); // churn 250 > 180
-    const alice = groups.find((g) => g.subtotal.dev === 'Alice')!;
-    expect(alice.subtotal).toMatchObject({ commits: 15, added: 150, deleted: 30, net: 120, churn: 180 });
-    expect(alice.children.map((c) => c.project)).toEqual(['api', 'web']); // churn 120 > 60
+describe('resolveHierarchy', () => {
+  it('returns null when no drilldown chain is given', () => {
+    expect(resolveHierarchy('dev', undefined, undefined)).toBeNull();
+    expect(resolveHierarchy('dev', [], undefined)).toBeNull();
   });
-
-  it('top limits the number of PRIMARY groups, not the children', () => {
-    // Give the surviving top group (Bob) TWO projects so the children-not-truncated
-    // invariant is actually exercised (not vacuously true).
-    const rows: ReportRow[] = [
-      { dev: 'Bob', project: 'api', commits: 8, added: 200, deleted: 50, net: 150, churn: 250 },
-      { dev: 'Bob', project: 'web', commits: 3, added: 90, deleted: 10, net: 80, churn: 100 },
-      { dev: 'Alice', project: 'api', commits: 10, added: 100, deleted: 20, net: 80, churn: 120 },
-    ];
-    const groups = groupDrilldown(rows, 'dev', 'churn', 1); // Bob total churn 350 > Alice 120
-    expect(groups).toHaveLength(1); // Alice's group dropped by top=1
-    expect(groups[0].subtotal.dev).toBe('Bob');
-    expect(groups[0].children).toHaveLength(2); // BOTH of Bob's projects kept — children not truncated
-  });
-
-  it('works in the inverse direction (by project, drilldown dev)', () => {
-    const groups = groupDrilldown(DP_ROWS, 'project', 'churn', 25);
-    expect(groups.map((g) => g.subtotal.project)).toEqual(['api', 'web']); // 370 > 60
-    const api = groups.find((g) => g.subtotal.project === 'api')!;
-    expect(api.subtotal).toMatchObject({ commits: 18, added: 300, deleted: 70, net: 230, churn: 370 });
-    expect(api.children.map((c) => c.dev)).toEqual(['Bob', 'Alice']); // churn 250 > 120
-  });
-
-  it('respects a different sort key (net)', () => {
-    const groups = groupDrilldown(DP_ROWS, 'dev', 'net', 25);
-    expect(groups.map((g) => g.subtotal.dev)).toEqual(['Bob', 'Alice']); // net 150 > 120
-  });
-});
-
-describe('renderDrilldownTable', () => {
-  it('renders primary subtotal rows with indented secondary children', () => {
-    const groups = groupDrilldown(DP_ROWS, 'dev', 'churn', 25);
-    const out = renderDrilldownTable(groups, 'dev', 'all');
-    expect(out).toContain('Developer');
-    expect(out).toContain('Alice');
-    expect(out).toContain('└ api'); // indented secondary (project) child
-    expect(out).toContain('└ web');
-    expect(out).toContain('+120'); // Alice subtotal net, signed
-  });
-});
-
-describe('drill-down CSV (flat dev,project rows via toCsv)', () => {
-  it('emits flat rows with both columns in hierarchical order, no subtotal/glyph rows', () => {
-    const groups = groupDrilldown(DP_ROWS, 'dev', 'churn', 25);
-    const flat = groups.flatMap((g) => g.children);
-    const csv = toCsv(flat, 'dev-project', 'all');
-    const lines = csv.trim().split('\n');
-    expect(lines[0]).toBe('dev,project,commits,added,deleted,net,churn');
-    expect(lines[1]).toBe('Bob,api,8,200,50,150,250'); // Bob group first (churn 250)
-    expect(lines[2]).toBe('Alice,api,10,100,20,80,120');
-    expect(lines[3]).toBe('Alice,web,5,50,10,40,60');
-    expect(lines.every((l) => !l.includes('└'))).toBe(true); // no tree glyphs in CSV
-  });
-});
-
-describe('resolveDrilldownPrimary', () => {
-  it('returns the primary dim for valid combos', () => {
-    expect(resolveDrilldownPrimary('dev', 'project', undefined)).toBe('dev');
-    expect(resolveDrilldownPrimary('project', 'dev', undefined)).toBe('project');
-  });
-  it('returns null when no drilldown requested', () => {
-    expect(resolveDrilldownPrimary('dev', undefined, undefined)).toBeNull();
-  });
-  it('throws when drilldown equals by', () => {
-    expect(() => resolveDrilldownPrimary('dev', 'dev', undefined)).toThrow();
-  });
-  it('throws when by is dev-project', () => {
-    expect(() => resolveDrilldownPrimary('dev-project', 'project', undefined)).toThrow();
+  it('returns [by, ...chain] for valid combos', () => {
+    expect(resolveHierarchy('dev', ['project', 'filetype'], undefined)).toEqual(['dev', 'project', 'filetype']);
+    expect(resolveHierarchy('filetype', ['dev', 'project'], undefined)).toEqual(['filetype', 'dev', 'project']);
   });
   it('throws when combined with trend', () => {
-    expect(() => resolveDrilldownPrimary('dev', 'project', 'month')).toThrow();
+    expect(() => resolveHierarchy('dev', ['project'], 'month')).toThrow(/trend/);
+  });
+  it('throws when by is dev-project', () => {
+    expect(() => resolveHierarchy('dev-project', ['filetype'], undefined)).toThrow(/dev-project/);
+  });
+  it('throws on a duplicate dimension', () => {
+    expect(() => resolveHierarchy('dev', ['dev'], undefined)).toThrow(/distinct/);
+    expect(() => resolveHierarchy('dev', ['project', 'project'], undefined)).toThrow(/distinct/);
+  });
+  it('throws on an unknown chain dim', () => {
+    expect(() => resolveHierarchy('dev', ['bogus' as never], undefined)).toThrow(/one of/);
+  });
+});
+
+describe('buildDrillTree', () => {
+  it('builds a depth-3 tree with subtotals straight from each level (no summing)', () => {
+    const roots = buildDrillTree([L1, L2, L3], ['dev', 'project', 'filetype'], 'churn', 25);
+    expect(roots.map((r) => r.key)).toEqual(['satya', 'ravi']); // churn 400 > 170
+    const satya = roots[0];
+    expect(satya.row).toMatchObject({ commits: 30, added: 300, churn: 400 }); // exact, from L1
+    expect(satya.children.map((c) => c.key)).toEqual(['bluedb', 'samyx']); // churn 260 > 140
+    const bluedb = satya.children[0];
+    expect(bluedb.dim).toBe('project');
+    expect(bluedb.children.map((c) => c.key)).toEqual(['TypeScript', 'SQL']); // churn 210 > 50
+    expect(bluedb.children[0].dim).toBe('filetype');
+  });
+
+  it('top caps level-1 groups only; deeper levels keep all children', () => {
+    const roots = buildDrillTree([L1, L2, L3], ['dev', 'project', 'filetype'], 'churn', 1);
+    expect(roots.map((r) => r.key)).toEqual(['satya']); // ravi dropped
+    expect(roots[0].children.map((c) => c.key)).toEqual(['bluedb', 'samyx']); // both kept
+    expect(roots[0].children[0].children).toHaveLength(2); // TypeScript + SQL kept
+  });
+
+  it('breaks metric ties by key ascending (deterministic)', () => {
+    const rows: ReportRow[] = [
+      { filetype: 'SQL', commits: 0, added: 10, deleted: 0, net: 10, churn: 10 },
+      { filetype: 'Go',  commits: 0, added: 10, deleted: 0, net: 10, churn: 10 },
+    ];
+    const roots = buildDrillTree([rows], ['filetype'], 'churn', 25);
+    expect(roots.map((r) => r.key)).toEqual(['Go', 'SQL']); // equal churn -> key asc
+  });
+});
+
+describe('renderDrillTree', () => {
+  it('nests with └ and blanks commits on language rows', () => {
+    const roots = buildDrillTree([L1, L2, L3], ['dev', 'project', 'filetype'], 'churn', 25);
+    const out = renderDrillTree(roots, ['dev', 'project', 'filetype'], 'all');
+    expect(out).toContain('Developer');
+    expect(out).toContain('satya');
+    expect(out).toContain('└ bluedb');
+    expect(out).toContain('└ TypeScript');
+    // a dev row shows its commit count; the language rows show a dash
+    expect(out).toContain('30');
+    expect(out).toMatch(/TypeScript[^\n]*-/);
+  });
+
+  it('drops the Commits column for an all-language view', () => {
+    const roots = buildDrillTree([L3.filter((r) => r.dev === 'satya' && r.project === 'bluedb')
+      .map((r) => ({ filetype: r.filetype, commits: r.commits, added: r.added, deleted: r.deleted, net: r.net, churn: r.churn }))],
+      ['filetype'], 'churn', 25);
+    const out = renderDrillTree(roots, ['filetype'], 'all');
+    expect(out).toContain('Language');
+    expect(out).not.toContain('Commits');
+  });
+});
+
+describe('drillTreeToCsv', () => {
+  it('flattens to leaf rows carrying every ancestor key; commits blank on language leaves', () => {
+    const roots = buildDrillTree([L1, L2, L3], ['dev', 'project', 'filetype'], 'churn', 25);
+    const csv = drillTreeToCsv(roots, ['dev', 'project', 'filetype'], 'all');
+    const lines = csv.trim().split('\n');
+    expect(lines[0]).toBe('dev,project,filetype,commits,added,deleted,net,churn');
+    // first leaf: satya/bluedb/TypeScript (churn 210), commits blank
+    expect(lines[1]).toBe('satya,bluedb,TypeScript,,160,50,110,210');
+    expect(lines.every((l) => !l.includes('└'))).toBe(true);
+  });
+});
+
+describe('columnsFor filetype (flat)', () => {
+  it('emits a Language column and omits Commits', () => {
+    expect(columnsFor('filetype', 'all').map((c) => c.key)).toEqual(['filetype', 'added', 'deleted', 'net', 'churn']);
+  });
+  it('adds a Period column under trend, still no Commits', () => {
+    expect(columnsFor('filetype', 'churn', 'month').map((c) => c.key)).toEqual(['filetype', 'period', 'churn']);
   });
 });

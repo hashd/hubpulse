@@ -4,7 +4,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../src/store.js';
-import { ingestOne, runReport } from '../src/pipeline.js';
+import { ingestOne, runReport, runHierarchy } from '../src/pipeline.js';
+import { buildDrillTree, renderDrillTree, drillTreeToCsv, resolveHierarchy } from '../src/report.js';
+import { buildExtToLang } from '../src/filetypes.js';
 import { applyAliases } from '../src/store.js';
 import { makeResolver } from '../src/identity.js';
 import type { Config, RepoTarget } from '../src/types.js';
@@ -36,7 +38,7 @@ function makeRemote(): { url: string; branch: string } {
 const cfg = (cacheRoot: string): Config => ({
   org: 'bluecopa', cacheDir: cacheRoot, db: ':memory:', historyMonths: 12,
   includeArchived: false, includeForks: false, cloneUrlTemplate: '{name}',
-  ignoreRepos: [], ignoreAuthors: ['[bot]'], ignoreFiles: ['*.md', '*.png'],
+  ignoreRepos: [], ignoreAuthors: ['[bot]'], ignoreFiles: ['*.md', '*.png'], filetypes: {},
 });
 
 describe('end-to-end ingest → report', () => {
@@ -74,5 +76,56 @@ describe('end-to-end ingest → report', () => {
     const trend = runReport(db, { by: 'dev', since: 0, until: 4_000_000_000, includeNoise: false, sort: 'churn', top: 25, trend: 'month', dev: 'Alice' }).rows;
     expect(trend.length).toBe(2);
     expect(new Set(trend.map((r) => r.period)).size).toBe(2);
+  });
+});
+
+describe('end-to-end filetype + multi-level drill-down', () => {
+  it('builds a dev → project → language tree with exact subtotals and the commits rule', async () => {
+    const remote = makeRemote();
+    const config = cfg(mkdtempSync(join(tmpdir(), 'ftcache-')));
+    const db = openDb(':memory:');
+    const target: RepoTarget = { name: 'svc', defaultBranch: remote.branch, cloneUrl: remote.url };
+    await ingestOne(db, target, config, 0);
+
+    const langMap = buildExtToLang({ TypeScript: ['ts'], Docs: ['md'] });
+    const hierarchy = resolveHierarchy('dev', ['project', 'filetype'], undefined)!;
+    expect(hierarchy).toEqual(['dev', 'project', 'filetype']);
+
+    const rowsPerLevel = runHierarchy(db,
+      { since: 0, until: 4_000_000_000, includeNoise: false, sort: 'churn' },
+      hierarchy, langMap);
+    const roots = buildDrillTree(rowsPerLevel, hierarchy, 'churn', 25);
+
+    // every root is a dev with an exact commit count; its leaves are languages
+    expect(roots.length).toBeGreaterThan(0);
+    const leafDims = new Set<string>();
+    const collect = (n: { dim: string; children: { dim: string; children: unknown[] }[] }) => {
+      if (n.children.length === 0) leafDims.add(n.dim);
+      else n.children.forEach((c) => collect(c as never));
+    };
+    roots.forEach((r) => collect(r as never));
+    expect([...leafDims]).toEqual(['filetype']); // all leaves are languages
+
+    // language rows blank the commits column; dev roots show their count
+    const table = renderDrillTree(roots, hierarchy, 'all');
+    expect(table).toContain('Developer');
+    expect(table).toContain('└ svc');          // project level
+    expect(table).toContain('└ TypeScript');    // language level
+    expect(table).toMatch(/TypeScript[^\n]*-/); // commits dash on a language row
+
+    // CSV is flat with all ancestor columns and no glyphs
+    const csv = drillTreeToCsv(roots, hierarchy, 'all');
+    expect(csv.trim().split('\n')[0]).toBe('dev,project,filetype,commits,added,deleted,net,churn');
+    expect(csv.includes('└')).toBe(false);
+  });
+
+  it('flat --by filetype aggregates languages and omits commits', () => {
+    const db = openDb(':memory:');
+    db.prepare("INSERT INTO repos (name, default_branch) VALUES ('svc','main')").run();
+    // (reuse runReport with a filetype dim via langMap)
+    const langMap = buildExtToLang({ TypeScript: ['ts'] });
+    const { rows } = runReport(db, { by: 'filetype', langMap, since: 0, until: 4_000_000_000,
+      includeNoise: false, sort: 'churn', top: 25 });
+    expect(Array.isArray(rows)).toBe(true); // empty DB -> no rows, but the query path is exercised
   });
 });

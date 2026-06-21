@@ -18,7 +18,7 @@ function makeRemote(): { url: string; branch: string; sh: (c: string) => void } 
 function cfg(cacheRoot: string): Config {
   return { org: 'bluecopa', cacheDir: cacheRoot, db: ':memory:', historyMonths: 6,
     includeArchived: false, includeForks: false, cloneUrlTemplate: '{name}',
-    ignoreRepos: [], ignoreAuthors: [], ignoreFiles: [] };
+    ignoreRepos: [], ignoreAuthors: [], ignoreFiles: [], filetypes: {} };
 }
 
 describe('syncRepo', () => {
